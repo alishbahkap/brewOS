@@ -1,0 +1,4 @@
+## IDF Component Manager manifest: extra libraries downloaded at build time.
+dependencies:
+  # JSON library (same version the ESP-IDF v6.1.1 examples use)
+  espressif/cjson: "^1.7.19"

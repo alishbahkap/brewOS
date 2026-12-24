@@ -1,53 +1,48 @@
-| Supported Targets | ESP32 | ESP32-C2 | ESP32-C3 | ESP32-C5 | ESP32-C6 | ESP32-C61 | ESP32-H2 | ESP32-H21 | ESP32-H4 | ESP32-P4 | ESP32-S2 | ESP32-S3 | ESP32-S31 | Linux |
-| ----------------- | ----- | -------- | -------- | -------- | -------- | --------- | -------- | --------- | -------- | -------- | -------- | -------- | --------- | ----- |
+# brewOS firmware (ESP32, ESP-IDF v6.1.1)
 
-# Hello World Example
+Records an espresso shot (temperature, pressure, weight, 5 samples per second
+for 30 s) and uploads it to Supabase over HTTPS.
 
-Starts a FreeRTOS task to print "Hello World".
+Sensors are **simulated** for now (see `main/config.h` and `main/sensors.c`).
 
-(See the README.md file in the upper level 'examples' directory for more information about examples.)
+## Files
 
-## How to use example
+| File                     | Purpose                                                   |
+|--------------------------|-----------------------------------------------------------|
+| `main/brewos_main.c`     | Startup, shot recording, BOOT button                       |
+| `main/wifi.c`            | WiFi station: connect, retry forever on disconnect         |
+| `main/sensors.c`         | `read_temp_c()`, `read_pressure_bar()`, `read_weight_g()`  |
+| `main/supabase.c`        | HTTPS POSTs to `/rest/v1/shots` and `/rest/v1/readings`    |
+| `main/config.h`          | Simulation flags, timing, button pin (no secrets)          |
+| `main/secrets.example.h` | Template for `main/secrets.h` (gitignored)                 |
 
-Follow detailed instructions provided specifically for this example.
+## Setup
 
-Select the instructions depending on Espressif chip installed on your development board:
+1. Copy `main/secrets.example.h` to `main/secrets.h` and fill in WiFi name,
+   WiFi password, Supabase URL and the **publishable** key.
+   Never use a `sb_secret_` key on the device.
+2. In PowerShell:
 
-- [ESP32 Getting Started Guide](https://docs.espressif.com/projects/esp-idf/en/stable/get-started/index.html)
-- [ESP32-S2 Getting Started Guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s2/get-started/index.html)
+   ```powershell
+   . C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1
+   cd firmware\brewos
+   idf.py set-target esp32     # first time only
+   idf.py build
+   idf.py -p COM3 flash monitor
+   ```
 
+   If flashing fails with "Wrong boot mode detected", hold **BOOT**, tap
+   **EN**, release **BOOT**, and flash again.
 
-## Example folder contents
+## Behaviour
 
-The project **hello_world** contains one source file in C language [hello_world_main.c](main/hello_world_main.c). The file is located in folder [main](main).
+- After boot: connects to WiFi, records one shot, uploads it.
+- Then waits. Each press of **BOOT** (GPIO0) records and uploads another shot.
+  It never loops on its own, so the database isn't flooded.
+- Every HTTP status is logged; `201` means the insert worked.
 
-ESP-IDF projects are built using CMake. The project build configuration is contained in `CMakeLists.txt` files that provide set of directives and instructions describing the project's source files and targets (executable, library, or both).
+## Adding real sensors
 
-Below is short explanation of remaining files in the project folder.
-
-```
-├── CMakeLists.txt
-├── pytest_hello_world.py      Python script used for automated testing
-├── main
-│   ├── CMakeLists.txt
-│   └── hello_world_main.c
-└── README.md                  This is the file you are currently reading
-```
-
-For more information on structure and contents of ESP-IDF projects, please refer to Section [Build System](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/build-system.html) of the ESP-IDF Programming Guide.
-
-## Troubleshooting
-
-* Program upload failure
-
-    * Hardware connection is not correct: run `idf.py -p PORT monitor`, and reboot your board to see if there are any output logs.
-    * The baud rate for downloading is too high: lower your baud rate in the `menuconfig` menu, and try again.
-
-## Technical support and feedback
-
-Please use the following feedback channels:
-
-* For technical queries, go to the [esp32.com](https://esp32.com/) forum
-* For a feature request or bug report, create a [GitHub issue](https://github.com/espressif/esp-idf/issues)
-
-We will get back to you as soon as possible.
+Change only the matching function in `main/sensors.c` and set its flag in
+`main/config.h`. A flag set to `0` makes the function return `NAN`, which is
+uploaded as `null`.
