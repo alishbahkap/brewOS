@@ -161,8 +161,9 @@ const source = DEMO ? BrewDemo.createSource({ live: DEMO_LIVE }) : {
   },
 };
 
-// Can this visitor edit? Only the signed-in owner, never in demo mode.
-const canEdit = () => !DEMO && BrewAuth.isSignedIn();
+// Can this visitor edit? Only a signed-in user labelled "owner" (see
+// database/roles.sql), never in demo mode. The database enforces the same rule.
+const canEdit = () => !DEMO && BrewAuth.isSignedIn() && BrewAuth.role() === "owner";
 
 function showError(message) {
   $("error").textContent = message;
@@ -1146,7 +1147,7 @@ function renderAuthFooter() {
     const out = el("button", "link quiet", "Sign out");
     out.type = "button";
     out.addEventListener("click", () => BrewAuth.signOut());
-    box.replaceChildren(el("span", "muted", "Signed in"), " · ", out);
+    box.replaceChildren(el("span", "muted", canEdit() ? "Signed in" : "Signed in (view only)"), " · ", out);
   } else {
     const link = el("button", "link quiet", "Owner sign in");
     link.type = "button";
@@ -1175,7 +1176,7 @@ async function submitSignIn(event) {
     await BrewAuth.signIn(email, passwordBox.value);
     passwordBox.value = "";
     $("signin").close();
-    showToast("Signed in. You can now edit shots.");
+    showToast(canEdit() ? "Signed in. You can now edit shots." : "Signed in, but this account can't edit shots.");
   } catch (e) {
     passwordBox.value = "";
     $("signin-error").textContent = e.message;

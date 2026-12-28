@@ -1,10 +1,22 @@
-// supabase.c - talk to the Supabase REST API (PostgREST).
+// supabase.c - talk to Supabase: sign in, then insert rows.
+//
+// The publishable key alone is NOT allowed to add rows (see
+// database/lockdown.sql). The board has its own Supabase user (the "device
+// user", email + password in secrets.h) and signs in like a person would:
+//
+//   POST <SUPABASE_URL>/auth/v1/token?grant_type=password  {"email","password"}
+//     -> {"access_token": "...", "expires_in": 3600, ...}
+//
+// The access token is a pass that lasts about an hour. The board keeps it in
+// RAM and simply signs in again when it is about to run out (or if Supabase
+// rejects it). It is never logged; neither is the password.
 //
 // Every table is available at  <SUPABASE_URL>/rest/v1/<table>
 //   POST a JSON object or array -> insert row(s)
 // Headers we send:
-//   apikey: <publishable key>    identifies the project (the ONLY auth header;
-//                                we deliberately do not send Authorization)
+//   apikey: <publishable key>          identifies the project
+//   Authorization: Bearer <token>      the device user's access token (never
+//                                      the publishable key)
 //   Content-Type: application/json
 //   Prefer: return=representation  -> reply contains the inserted row(s)
 //   Prefer: return=minimal         -> reply is empty (less data to download)
@@ -13,6 +25,7 @@
 #include <string.h>
 #include <math.h>
 #include "esp_http_client.h"
+#include "esp_timer.h"        // esp_timer_get_time(): microseconds since boot
 #include "esp_crt_bundle.h"   // built-in list of trusted root certificates
 #include "esp_log.h"
 #include "cJSON.h"
@@ -20,7 +33,18 @@
 #include "secrets.h"
 #include "supabase.h"
 
+#if !defined(DEVICE_EMAIL) || !defined(DEVICE_PASSWORD)
+#error "secrets.h needs DEVICE_EMAIL and DEVICE_PASSWORD (the board's Supabase user). See secrets.example.h."
+#endif
+
 static const char *TAG = "supabase";
+
+// The device user's access token (a JWT, usually ~1 KB) and when it expires,
+// in microseconds since boot. Empty string = not signed in.
+#define TOKEN_MAX 2048
+static char    s_token[TOKEN_MAX];
+static int64_t s_token_expires_us;
+#define TOKEN_EARLY_US (5LL * 60 * 1000000)   // sign in again 5 min before expiry
 
 // ---------------------------------------------------------------------------
 // Collecting the response body
@@ -28,7 +52,7 @@ static const char *TAG = "supabase";
 // We copy the pieces into this struct's buffer.
 // ---------------------------------------------------------------------------
 typedef struct {
-    char buf[1024];
+    char buf[4096];   // the sign-in reply (tokens + user info) is ~2-3 KB
     int  len;
 } response_t;
 
@@ -47,15 +71,14 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
     return ESP_OK;
 }
 
-// POST `body` to /rest/v1/<table>. Returns the HTTP status code, or -1 if the
-// request could not be sent at all (no network, TLS failure...).
+// POST `body` to `url`. Returns the HTTP status code, or -1 if the request
+// could not be sent at all (no network, TLS failure...).
+// If `prefer` is not NULL it is sent as the Prefer header; if `bearer` is
+// not NULL it is sent as "Authorization: Bearer <bearer>".
 // If `resp` is not NULL the response body is stored in it.
-static int supabase_post(const char *table, const char *body,
-                         const char *prefer, response_t *resp)
+static int http_post(const char *url, const char *what, const char *body,
+                     const char *prefer, const char *bearer, response_t *resp)
 {
-    char url[160];
-    snprintf(url, sizeof(url), "%s/rest/v1/%s", SUPABASE_URL, table);
-
     if (resp) {
         resp->len = 0;
         resp->buf[0] = '\0';
@@ -67,6 +90,10 @@ static int supabase_post(const char *table, const char *body,
         .timeout_ms = 15000,
         .event_handler = http_event_handler,
         .user_data = resp,
+        // Room for the request headers: the Authorization header alone is
+        // over 1 KB (the default buffer is 512 bytes).
+        .buffer_size_tx = TOKEN_MAX + 1024,
+        .buffer_size = 2048,              // room for long response headers
         // HTTPS certificate check: verify Supabase's certificate against the
         // root certificates bundled into the firmware. TLS verification stays ON.
         .crt_bundle_attach = esp_crt_bundle_attach,
@@ -77,9 +104,16 @@ static int supabase_post(const char *table, const char *body,
         return -1;
     }
 
+    static char auth_header[TOKEN_MAX + 8];   // static: too big for the task stack
     esp_http_client_set_header(client, "apikey", SUPABASE_KEY);
     esp_http_client_set_header(client, "Content-Type", "application/json");
-    esp_http_client_set_header(client, "Prefer", prefer);
+    if (prefer) {
+        esp_http_client_set_header(client, "Prefer", prefer);
+    }
+    if (bearer) {
+        snprintf(auth_header, sizeof(auth_header), "Bearer %s", bearer);
+        esp_http_client_set_header(client, "Authorization", auth_header);
+    }
     esp_http_client_set_post_field(client, body, strlen(body));
 
     esp_err_t err = esp_http_client_perform(client);   // send + wait for reply
@@ -88,12 +122,91 @@ static int supabase_post(const char *table, const char *body,
     // with), but the server's status code and reply are still valid.
     int status = esp_http_client_get_status_code(client);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "POST %s: %s", table, esp_err_to_name(err));
+        ESP_LOGW(TAG, "POST %s: %s", what, esp_err_to_name(err));
     }
     if (status <= 0) {
         status = -1;   // nothing came back at all (no network, TLS failure...)
     }
     esp_http_client_cleanup(client);
+    return status;
+}
+
+// Sign in as the device user and keep the access token in s_token.
+// Returns true on success. Logs neither the password nor the token.
+static bool sign_in(void)
+{
+    s_token[0] = '\0';
+
+    char url[160];
+    snprintf(url, sizeof(url), "%s/auth/v1/token?grant_type=password", SUPABASE_URL);
+
+    // cJSON escapes any quotes or backslashes in the password for us.
+    cJSON *login = cJSON_CreateObject();
+    cJSON_AddStringToObject(login, "email", DEVICE_EMAIL);
+    cJSON_AddStringToObject(login, "password", DEVICE_PASSWORD);
+    char *body = cJSON_PrintUnformatted(login);
+    cJSON_Delete(login);
+
+    static response_t resp;
+    int status = http_post(url, "sign-in", body, NULL, NULL, &resp);
+    memset(body, 0, strlen(body));   // don't leave the password lying around in RAM
+    cJSON_free(body);
+
+    ESP_LOGI(TAG, "sign in as device user -> HTTP %d", status);
+    cJSON *root = cJSON_Parse(resp.buf);
+    if (status != 200) {
+        // The error reply never contains the password, so it's safe to print.
+        // 400 "invalid_credentials": wrong DEVICE_EMAIL / DEVICE_PASSWORD.
+        cJSON *msg = root ? cJSON_GetObjectItem(root, "msg") : NULL;
+        if (!cJSON_IsString(msg) && root) msg = cJSON_GetObjectItem(root, "error_description");
+        ESP_LOGE(TAG, "sign-in failed: %s", cJSON_IsString(msg) ? msg->valuestring : "(no details)");
+        cJSON_Delete(root);
+        return false;
+    }
+
+    cJSON *token = cJSON_GetObjectItem(root, "access_token");
+    cJSON *expires_in = cJSON_GetObjectItem(root, "expires_in");
+    bool ok = cJSON_IsString(token) && strlen(token->valuestring) < sizeof(s_token);
+    if (ok) {
+        strcpy(s_token, token->valuestring);
+        int64_t seconds = cJSON_IsNumber(expires_in) ? (int64_t)expires_in->valuedouble : 3600;
+        s_token_expires_us = esp_timer_get_time() + seconds * 1000000;
+    } else {
+        ESP_LOGE(TAG, "sign-in reply had no usable access_token");
+    }
+    memset(resp.buf, 0, sizeof(resp.buf));   // the reply contained tokens
+    cJSON_Delete(root);
+    return ok;
+}
+
+// Make sure we have an access token that is good for at least 5 more minutes.
+static bool ensure_signed_in(void)
+{
+    if (s_token[0] != '\0' && esp_timer_get_time() < s_token_expires_us - TOKEN_EARLY_US) {
+        return true;
+    }
+    return sign_in();
+}
+
+// POST `body` to /rest/v1/<table> as the device user. If Supabase says the
+// token isn't valid (HTTP 401), sign in again and retry once.
+static int supabase_post(const char *table, const char *body,
+                         const char *prefer, response_t *resp)
+{
+    char url[160];
+    snprintf(url, sizeof(url), "%s/rest/v1/%s", SUPABASE_URL, table);
+
+    if (!ensure_signed_in()) {
+        if (resp) snprintf(resp->buf, sizeof(resp->buf), "(not sent: device sign-in failed)");
+        return -1;
+    }
+    int status = http_post(url, table, body, prefer, s_token, resp);
+    if (status == 401) {
+        ESP_LOGW(TAG, "POST %s: token rejected, signing in again", table);
+        s_token[0] = '\0';
+        if (!sign_in()) return 401;
+        status = http_post(url, table, body, prefer, s_token, resp);
+    }
     return status;
 }
 

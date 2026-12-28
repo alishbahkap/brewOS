@@ -1,24 +1,28 @@
 -- ===========================================================================
--- brewOS lockdown: public can READ, only the signed-in owner can EDIT.
+-- brewOS lockdown: anyone can READ; only the board can ADD; only you can EDIT.
 --
 -- Run this ONCE in the Supabase dashboard: SQL Editor > New query > paste the
--- whole file > Run. Do the manual steps in database/README.md FIRST (create
--- your user, turn off sign-ups).
+-- whole file > Run. Do the manual steps in database/README.md FIRST: create
+-- the two users, turn off sign-ups, run roles.sql.
 --
--- Who is who (Supabase "roles"):
---   anon           = any request that only has the publishable key: website
---                    visitors AND the ESP32 board.
+-- Who is who:
+--   anon           = any request with only the publishable key (the key that
+--                    is inside the public website). After this file it can
+--                    only READ.
 --   authenticated  = a request that also carries a signed-in user's token.
---                    Sign-ups are turned off, so the only such user is you.
+--                    Two users exist, told apart by a "brewos_role" label that
+--                    roles.sql puts in their app_metadata (users can't change
+--                    their own app_metadata, only an admin can):
+--                      brewos_role = "device"  the ESP32 board: may ADD shots
+--                                              and readings, nothing else
+--                      brewos_role = "owner"   you: may EDIT bean, date,
+--                                              grind, rating, notes
+--                    Any other signed-in user (there shouldn't be one) can
+--                    only read, same as anon.
 --
--- (The Table Editor and SQL Editor in the dashboard use an admin role that
--- ignores all of this, so you can always fix things there.)
---
--- What it sets up:
---   anon           read shots + readings; add new shots + readings (the board
---                  needs this); nothing else: no edits, no deletes.
---   authenticated  read shots + readings; edit ONLY bean, date, grind, rating,
---                  notes on shots. No deletes, no other columns.
+-- Nobody can DELETE through the API. The Table Editor and SQL Editor in the
+-- dashboard use an admin role that ignores all of this, so you can always
+-- fix or delete rows there.
 --
 -- Everything runs inside one transaction (begin ... commit): if any
 -- statement fails, NOTHING is changed, and you can fix it and run it again.
@@ -37,7 +41,7 @@ alter table public.readings enable row level security;
 
 -- ---------------------------------------------------------------------------
 -- 2. Remove every old permission first, so nothing broad is left over (for
---    example the earlier "grant update on public.shots to anon").
+--    example the earlier "grant insert, update on public.shots to anon").
 --    "all" covers select, insert, update, delete, truncate, references, trigger.
 -- ---------------------------------------------------------------------------
 revoke all on table public.shots    from anon, authenticated;
@@ -45,30 +49,32 @@ revoke all on table public.readings from anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 3. Give back exactly what's needed, column by column where it matters.
+--    (The policies in step 4 then decide WHICH signed-in user may use them.)
 -- ---------------------------------------------------------------------------
 
--- Everyone may read both tables (the website shows everything).
+-- Everyone may read both tables (the website is public to look at).
 grant select on table public.shots    to anon, authenticated;
 grant select on table public.readings to anon, authenticated;
 
--- The board (anon) may add shots, but only fill in bean and notes, which is
--- all the firmware sends. id and created_at are always filled in by the
--- database, so nobody can pick their own id or back-date a fake shot.
--- (If the firmware ever sends more columns, add them here.)
-grant insert (bean, notes) on table public.shots to anon;
+-- Adding a shot: only bean and notes, which is all the firmware sends.
+-- id and created_at are always filled in by the database, so nobody can pick
+-- their own id or back-date a shot. (If the firmware ever sends more
+-- columns, add them here.) Step 4 limits this to the board.
+grant insert (bean, notes) on table public.shots to authenticated;
 
--- The board may add readings (all the columns the firmware sends).
-grant insert (shot_id, t_ms, temp_c, pressure_bar, weight_g) on table public.readings to anon;
+-- Adding readings (all the columns the firmware sends). Board only (step 4).
+grant insert (shot_id, t_ms, temp_c, pressure_bar, weight_g) on table public.readings to authenticated;
 
--- You (authenticated) may change only these five columns of a shot.
+-- Editing a shot: only these five columns. Owner only (step 4).
 -- "date" is quoted because it's also the name of a type.
 grant update (bean, "date", grind, rating, notes) on table public.shots to authenticated;
 
--- Nobody gets DELETE. To remove a fake row, use the Table Editor in the
--- dashboard (it uses an admin role that ignores these rules).
+-- anon gets no insert, update or delete at all.
 
 -- ---------------------------------------------------------------------------
--- 4. Row Level Security policies: which ROWS each role may see or change.
+-- 4. Row Level Security policies: which ROWS each user may see or change.
+--    auth.jwt() is the signed-in user's token; app_metadata.brewos_role is
+--    the label set by roles.sql.
 --    "drop policy if exists" first, so the file can be run again safely.
 -- ---------------------------------------------------------------------------
 
@@ -79,26 +85,22 @@ create policy "brewos: anyone can read shots"
   to anon, authenticated
   using (true);
 
--- shots: the board (anon) can insert. The board also asks for the new row
--- back ("Prefer: return=representation") to learn the new id; that works
--- because of the read policy above.
+-- shots: only the board can insert. The board also asks for the new row back
+-- ("Prefer: return=representation") to learn the new id; that works because
+-- of the read policy above.
 drop policy if exists "brewos: board can add shots" on public.shots;
 create policy "brewos: board can add shots"
   on public.shots for insert
-  to anon
-  with check (true);
+  to authenticated
+  with check ((auth.jwt() -> 'app_metadata' ->> 'brewos_role') = 'device');
 
--- shots: the signed-in owner can update any row (but only the five columns
--- granted in step 3). Supabase also has "anonymous sign-ins", which hand out
--- authenticated tokens to anyone who asks; they're off by default, and this
--- check refuses them anyway, so turning that setting on by mistake can't
--- open up editing.
+-- shots: only you can update (and only the five columns granted in step 3).
 drop policy if exists "brewos: owner can edit shots" on public.shots;
 create policy "brewos: owner can edit shots"
   on public.shots for update
   to authenticated
-  using      ((auth.jwt() ->> 'is_anonymous')::boolean is not true)
-  with check ((auth.jwt() ->> 'is_anonymous')::boolean is not true);
+  using      ((auth.jwt() -> 'app_metadata' ->> 'brewos_role') = 'owner')
+  with check ((auth.jwt() -> 'app_metadata' ->> 'brewos_role') = 'owner');
 
 -- readings: anyone can read every row.
 drop policy if exists "brewos: anyone can read readings" on public.readings;
@@ -107,16 +109,17 @@ create policy "brewos: anyone can read readings"
   to anon, authenticated
   using (true);
 
--- readings: the board can insert, but only for a shot created in the last
--- 15 minutes. The board uploads readings within seconds of creating the
--- shot, so this never gets in its way, but it stops anyone from adding
--- fake readings to your OLD shots and spoiling their traces.
+-- readings: only the board can insert, and only for a shot created in the
+-- last 15 minutes. The board uploads readings within seconds of creating the
+-- shot, so this never gets in its way, but even with the board's password
+-- nobody could add readings to your OLD shots and spoil their traces.
 drop policy if exists "brewos: board can add readings to new shots" on public.readings;
 create policy "brewos: board can add readings to new shots"
   on public.readings for insert
-  to anon
+  to authenticated
   with check (
-    exists (
+    (auth.jwt() -> 'app_metadata' ->> 'brewos_role') = 'device'
+    and exists (
       select 1 from public.shots s
       where s.id = shot_id
         and s.created_at > now() - interval '15 minutes'
@@ -164,10 +167,10 @@ commit;
 -- 6. Check the result (optional; run these on their own afterwards).
 -- ---------------------------------------------------------------------------
 -- Policies on the two tables:
---   select tablename, policyname, cmd, roles from pg_policies
+--   select tablename, policyname, cmd, roles, with_check from pg_policies
 --   where schemaname = 'public' and tablename in ('shots', 'readings');
 --
--- Column permissions for anon and authenticated:
+-- Column permissions for anon and authenticated (anon should only have SELECT):
 --   select grantee, table_name, privilege_type, column_name
 --   from information_schema.column_privileges
 --   where table_schema = 'public' and table_name in ('shots', 'readings')
@@ -179,6 +182,8 @@ commit;
 -- ROLLBACK: puts things back to how they were before this file.
 -- Only if something goes wrong. Remove the "--" at the start of each line
 -- between "begin;" and "commit;" (select them and press Ctrl+/), then run.
+-- Note: the old setup let the publishable key add AND change shots, and the
+-- old firmware (no sign-in) only works with that.
 -- ===========================================================================
 -- begin;
 --

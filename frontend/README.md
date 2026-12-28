@@ -52,14 +52,16 @@ The site is read-only for everyone. The "Edit details" button and form are
 not in the page at all until you sign in.
 
 1. Click **Owner sign in** in the footer and enter the email and password of
-   the user you created in Supabase (see `database/README.md`).
+   your owner user in Supabase (see `database/README.md`). Only a user with
+   the `owner` role gets the edit button; any other account (such as the
+   board's) is "Signed in (view only)".
 2. Open a shot: **Edit details** is now there.
 3. **Sign out** in the footer when you're done. Closing the tab also signs
    you out: the sign-in is kept in `sessionStorage`, which is per tab.
 
 Edits send your own sign-in token (`Authorization: Bearer ...`) as well as
 the publishable key (`apikey`). The database only accepts edits that carry
-a signed-in token, and only to those five columns. If your sign-in has run
+the owner's token, and only to those five columns. If your sign-in has run
 out, the page signs you out and says "Session expired, sign in again".
 
 ## Demo mode (no database needed)

@@ -12,6 +12,7 @@ idf_component_register(
         esp_http_client   # HTTPS requests to Supabase
         mbedtls           # TLS + esp_crt_bundle (trusted root certificates)
         esp_driver_gpio   # BOOT button
+        esp_timer         # esp_timer_get_time(), for when the sign-in expires
 )
 # cJSON is not built into ESP-IDF v6 any more; it comes from the component
 # registry via idf_component.yml (downloaded into managed_components/).

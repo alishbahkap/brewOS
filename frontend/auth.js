@@ -168,6 +168,21 @@ const BrewAuth = (() => {
     return session.access_token;
   }
 
+  // The "brewos_role" label in the token ("owner", "device" or null), set by
+  // database/roles.sql. Only used to decide what to SHOW: the database checks
+  // the same label itself before accepting any edit.
+  function role() {
+    if (!session) return null;
+    try {
+      const part = session.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      const claims = JSON.parse(atob(part.padEnd(part.length + (4 - part.length % 4) % 4, "=")));
+      const r = claims && claims.app_metadata && claims.app_metadata.brewos_role;
+      return typeof r === "string" ? r : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function onChange(fn) { listeners.push(fn); }
 
   // Pick up a session from earlier in this tab (e.g. after a reload).
@@ -179,5 +194,5 @@ const BrewAuth = (() => {
     else scheduleRefresh();
   }
 
-  return { init, signIn, signOut, accessToken, isSignedIn, onChange };
+  return { init, signIn, signOut, accessToken, isSignedIn, role, onChange };
 })();

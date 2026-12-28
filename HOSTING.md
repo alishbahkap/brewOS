@@ -17,9 +17,9 @@ the database decides what that key may do.
 
 So **before the first deploy**, do the steps in
 [`database/README.md`](database/README.md#setting-it-up-do-this-once-in-this-order):
-create your owner user, turn off sign-ups, run
-[`database/lockdown.sql`](database/lockdown.sql). Without that, anyone who
-opens the site could edit your shots.
+create the owner and board users, turn off sign-ups, run `roles.sql` and
+[`database/lockdown.sql`](database/lockdown.sql), and flash the board with its
+login. Without that, anyone who opens the site could add or edit shots.
 
 ## One-time setup
 

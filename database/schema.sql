@@ -31,7 +31,7 @@ create table public.readings (
     weight_g      double precision    -- espresso weight in the cup, grams
 );
 
--- Access rules (who can read / insert / update) are in lockdown.sql:
--- everyone can read, the board (anon) can insert, only the signed-in owner
--- can edit bean/date/grind/rating/notes. Nobody can delete. lockdown.sql
--- also adds CHECK constraints on text lengths and value ranges.
+-- Access rules are in lockdown.sql (with roles.sql): everyone can read,
+-- only the board's device user can insert, only the owner can edit
+-- bean/date/grind/rating/notes, nobody can delete. lockdown.sql also adds
+-- CHECK constraints on text lengths and value ranges.
