@@ -52,7 +52,15 @@
       <div id="days" class="days"></div>
       <p id="week-empty" class="empty" hidden></p>
     </section>
+
+    <footer class="site-footer">
+      <!-- "Live" while new shots are being checked for, "Offline" when that keeps failing. -->
+      <span id="live" class="live"><span class="live-dot" aria-hidden="true"></span><span id="live-text">Live</span></span>
+    </footer>
   </div>
+
+  <!-- "New shot" message; screen readers announce it politely. -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <!-- ============ 4. SHOT DETAIL (full-screen overlay) ============ -->
   <div id="detail" class="detail" role="dialog" aria-modal="true" aria-labelledby="d-date" hidden>
@@ -131,6 +139,8 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <!-- config.js is gitignored; copy config.example.js to create it. -->
   <script src="config.js"></script>
+  <!-- Fake data for ?demo (only used when the URL has ?demo). -->
+  <script src="demo.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

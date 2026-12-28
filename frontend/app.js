@@ -2,37 +2,75 @@
 //
 // Talks to Supabase's REST API (PostgREST) directly with fetch():
 //   GET   /rest/v1/shots?select=*                 list shots
+//   GET   /rest/v1/shots?created_at=gt.<time>     shots newer than <time> (live polling)
 //   GET   /rest/v1/readings?shot_id=eq.<id>       readings of one shot
 //   PATCH /rest/v1/shots?id=eq.<id>               edit a shot
-// Only the publishable key is used, in the "apikey" header.
+// Reads use only the publishable key, in the "apikey" header.
 //
 // Note on column names: the live "shots" table stores the roast date in a
 // column called "date" and also has a "grind" column.
 //
+// Everything that comes from the database is untrusted (anyone with the
+// publishable key can insert rows), so it's only ever put on the page with
+// textContent, never innerHTML.
+//
 // Page sections (see index.html):
 //   1. hero       - the 5 most recent shots as a swipeable stack of photo cards
 //   2. week view  - one tile per day; click a day to open its latest pour
-//   3. detail     - full-screen view of one shot: facts, numbers, charts, edit form
+//   3. detail     - full-screen view of one shot: facts, numbers, charts
+//   footer        - "Live" indicator
+//
+// Demo mode: add ?demo to the URL (see demo.js). ?demo&live adds fake shots.
 
 "use strict";
 
 // ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+const PARAMS = new URLSearchParams(location.search);
+const DEMO = PARAMS.has("demo");
+const DEMO_LIVE = DEMO && PARAMS.has("live");
+
+const HERO_COUNT = 5;            // how many recent shots the card stack shows
+const POLL_MS = 10000;           // look for new shots every 10 s...
+const POLL_SLOW_MS = 30000;      // ...or every 30 s after repeated failures
+const FAILS_BEFORE_SLOW = 3;     // failures in a row before slowing down / showing "Offline"
+const FRESH_MS = 120000;         // a shot younger than 2 min may still be uploading readings
+const MAX_PENDING_POLLS = 30;    // stop waiting for a shot's readings after ~5 min of polls
+const EPOCH = "1970-01-01T00:00:00Z";
+
+// Photos for the hero cards (CC0, see images/CREDITS.md). A shot always gets
+// the same photo: shot id modulo the number of photos.
+const COFFEE_IMAGES = ["images/coffee-1.jpg", "images/coffee-2.jpg", "images/coffee-3.jpg",
+                       "images/coffee-4.jpg", "images/coffee-5.jpg"];
+
+// ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
-let allShots = [];               // every shot from the database, newest first
-const readingsCache = new Map(); // shot id -> Promise of its readings (fetched once)
+let allShots = [];               // every shot, newest first
+let dayIndex = new Map();        // "YYYY-MM-DD" -> that day's shots, newest first
+let loaded = false;              // has the first full load succeeded?
+let newestIso = null;            // created_at of the newest shot, exactly as the database sent it
+
+// Readings. A finished shot's readings never change, so they're fetched once.
+// A brand-new shot's readings are still arriving (the board uploads them in
+// batches after creating the shot row), so those are re-fetched on every poll
+// until the count stops growing ("pending").
+const readingsFinal = new Map();     // shot id -> readings array (complete)
+const readingsInflight = new Map();  // shot id -> Promise (request under way)
+const pending = new Map();           // shot id -> { readings, count, same, polls }
+const arrivedLive = new Set();       // ids of shots that appeared while the page was open
+
 let heroIndex = 0;               // which recent shot is at the front of the stack
 let weekStart = null;            // Date: Monday of the week shown in week view
 let detailId = null;             // shot open in the detail overlay (null = closed)
 let charts = [];                 // Chart.js instances in the detail overlay
 let lastFocus = null;            // element to re-focus when the overlay closes
 
-const HERO_COUNT = 5;            // how many recent shots the card stack shows
-
-// Photos for the hero cards (CC0, see images/CREDITS.md). A shot always gets
-// the same photo: shot id modulo the number of photos.
-const COFFEE_IMAGES = ["images/coffee-1.jpg", "images/coffee-2.jpg", "images/coffee-3.jpg",
-                       "images/coffee-4.jpg", "images/coffee-5.jpg"];
+let pollTimer = null;            // setTimeout handle of the next poll
+let polling = false;             // a poll is running right now
+let failures = 0;                // polls that failed in a row
+let liveState = null;            // what the footer indicator shows now
 
 // Shortcut for document.getElementById
 const $ = (id) => document.getElementById(id);
@@ -58,11 +96,12 @@ function checkConfig() {
 }
 
 // Send one request to the REST API. Returns parsed JSON (or null for empty
-// replies). Throws an Error with a message that says what to do.
+// replies). Throws an Error with a message that says what to do; the error's
+// .status is the HTTP status (0 if the request didn't get through at all).
 async function api(path, options = {}) {
   checkConfig();
   const headers = {
-    apikey: SUPABASE_KEY,            // the ONLY auth header we send
+    apikey: SUPABASE_KEY,
     "Content-Type": "application/json",
     ...(options.headers || {}),
   };
@@ -71,7 +110,9 @@ async function api(path, options = {}) {
   try {
     res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...options, headers });
   } catch (e) {
-    throw new Error("Couldn't reach Supabase. Check your internet connection and SUPABASE_URL in config.js.");
+    const err = new Error("Couldn't reach Supabase. Check your internet connection and SUPABASE_URL in config.js.");
+    err.status = 0;
+    throw err;
   }
 
   if (!res.ok) {
@@ -82,25 +123,30 @@ async function api(path, options = {}) {
       detail = [body.message, body.hint].filter(Boolean).join(" ");
     } catch (e) { /* body wasn't JSON */ }
 
-    if (res.status === 401 || res.status === 403) {
-      throw new Error(`Supabase refused the request (HTTP ${res.status}). Check that SUPABASE_KEY in config.js is the publishable key and that the tables allow access for it. Supabase said: ${detail}`);
-    }
-    throw new Error(`Supabase request failed (HTTP ${res.status}). ${detail}`);
+    const err = new Error(res.status === 401 || res.status === 403
+      ? `Supabase refused the request (HTTP ${res.status}). Check that SUPABASE_KEY in config.js is the publishable key and that the tables allow access for it. Supabase said: ${detail}`
+      : `Supabase request failed (HTTP ${res.status}). ${detail}`);
+    err.status = res.status;
+    throw err;
   }
 
   const text = await res.text();     // PATCH with return=minimal replies empty
   return text ? JSON.parse(text) : null;
 }
 
-// Readings of one shot, fetched only once and then remembered.
-function getReadings(id) {
-  if (!readingsCache.has(id)) {
-    const p = api(`readings?shot_id=eq.${encodeURIComponent(id)}&select=t_ms,temp_c,pressure_bar,weight_g&order=t_ms.asc`)
-      .catch((e) => { readingsCache.delete(id); throw e; });   // allow a retry later
-    readingsCache.set(id, p);
-  }
-  return readingsCache.get(id);
-}
+// Where the data comes from: Supabase, or the fake data in demo.js.
+const source = DEMO ? BrewDemo.createSource({ live: DEMO_LIVE }) : {
+  listShots: () => api("shots?select=*&order=created_at.desc"),
+  // created_at contains "+" (as in +00:00), which must be encoded or the
+  // server would read it as a space.
+  shotsSince: (iso) => api(`shots?select=*&created_at=gt.${encodeURIComponent(iso)}&order=created_at.asc`),
+  readings: (id) => api(`readings?shot_id=eq.${encodeURIComponent(id)}&select=t_ms,temp_c,pressure_bar,weight_g&order=t_ms.asc`),
+  updateShot: (id, changes) => api(`shots?id=eq.${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify(changes),
+  }),
+};
 
 function showError(message) {
   $("error").textContent = message;
@@ -108,6 +154,62 @@ function showError(message) {
 }
 function clearError() {
   $("error").hidden = true;
+}
+
+// ---------------------------------------------------------------------------
+// Readings: fetched once when complete, re-fetched while still arriving
+// ---------------------------------------------------------------------------
+
+// Could this shot's readings still be uploading?
+function mightBeUploading(shot) {
+  return arrivedLive.has(shot.id) || Date.now() - Date.parse(shot.created_at) < FRESH_MS;
+}
+
+// Is this shot still waiting for the rest of its readings?
+const isRecording = (id) => pending.has(id);
+
+// Readings of one shot (a Promise of an array). Complete readings come from
+// the cache; a recording shot returns what has arrived so far.
+function getReadings(shot) {
+  const id = shot.id;
+  if (readingsFinal.has(id)) return Promise.resolve(readingsFinal.get(id));
+  if (pending.has(id)) return Promise.resolve(pending.get(id).readings);
+  if (readingsInflight.has(id)) return readingsInflight.get(id);
+
+  const p = source.readings(id).then((readings) => {
+    if (mightBeUploading(shot)) {
+      // Don't trust this yet: keep re-fetching on each poll (see refreshPending).
+      pending.set(id, { readings, count: readings.length, same: 0, polls: 0 });
+    } else {
+      readingsFinal.set(id, readings);
+    }
+    return readings;
+  }).finally(() => readingsInflight.delete(id));
+  readingsInflight.set(id, p);
+  return p;
+}
+
+// Called on every poll: re-fetch the readings of recording shots. Once the
+// count has stayed the same for two polls in a row, the upload is done: cache
+// the readings and draw the real trace.
+async function refreshPending() {
+  for (const [id, st] of [...pending]) {
+    const shot = allShots.find((s) => s.id === id);
+    const readings = await source.readings(id);
+    const unchanged = readings.length === st.count;
+    // 0 readings "not changing" doesn't count while the shot is new: the first
+    // batch usually lands a few seconds after the shot row.
+    const countsAsStable = unchanged && (readings.length > 0 || !mightBeUploading(shot));
+    st.same = countsAsStable ? st.same + 1 : 0;
+    st.count = readings.length;
+    st.readings = readings;
+    st.polls++;
+    if (st.same >= 2 || st.polls >= MAX_PENDING_POLLS) {
+      pending.delete(id);
+      readingsFinal.set(id, readings);
+      refreshShotViews(id);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -142,6 +244,17 @@ function addDays(d, n) {
   r.setDate(r.getDate() + n);
   return r;
 }
+
+// Group shots by local day (allShots is newest first, so each day's list is too).
+function rebuildDayIndex() {
+  dayIndex = new Map();
+  for (const s of allShots) {
+    const key = ymd(s.created_at);
+    if (!dayIndex.has(key)) dayIndex.set(key, []);
+    dayIndex.get(key).push(s);
+  }
+}
+const shotsOnDay = (day) => dayIndex.get(day) || [];
 
 // ---------------------------------------------------------------------------
 // Numbers derived from a shot's readings
@@ -187,19 +300,27 @@ function shotStats(readings) {
   };
 }
 
-const fmt = (v, decimals) => (v == null ? "-" : v.toFixed(decimals));
+// Numbers can come from anyone's insert: only format real finite numbers.
+const fmt = (v, decimals) => (typeof v === "number" && Number.isFinite(v) ? v.toFixed(decimals) : "-");
 
 // ---------------------------------------------------------------------------
 // Small building blocks
 // ---------------------------------------------------------------------------
 
 // Create an element with a class and text (textContent, never innerHTML, so
-// text typed into bean/notes can never run as HTML).
+// text from the database can never run as HTML).
 function el(tag, className, text) {
   const e = document.createElement(tag);
   if (className) e.className = className;
   if (text != null) e.textContent = text;
   return e;
+}
+
+// "● Recording..." label for shots whose readings are still arriving.
+function recordingLabel() {
+  const span = el("span", "recording");
+  span.append(el("span", "rec-dot"), "Recording...");
+  return span;
 }
 
 // A little SVG picture of a shot (used on the week view's day tiles):
@@ -215,7 +336,7 @@ function miniTrace(readings) {
   if (!readings || readings.length < 2) return svg;
 
   const maxT = readings[readings.length - 1].t_ms || 1;
-  const maxW = Math.max(40, ...readings.map((r) => r.weight_g ?? 0));
+  const maxW = Math.max(40, ...readings.map((r) => (Number.isFinite(r.weight_g) ? r.weight_g : 0)));
   // [column, value that maps to the bottom, value that maps to the top, colour, dashed?]
   const lines = [
     ["temp_c", 60, 100, cssVar("--weight"), true],
@@ -224,7 +345,7 @@ function miniTrace(readings) {
   ];
   for (const [key, lo, hi, color, dashed] of lines) {
     const pts = readings
-      .filter((r) => r[key] != null)
+      .filter((r) => Number.isFinite(r[key]) && Number.isFinite(r.t_ms))
       .map((r) => {
         const x = 6 + (r.t_ms / maxT) * 88;                       // 6..94: small side margins
         const y = 54 - ((r[key] - lo) / (hi - lo)) * 44;          // 54 (bottom) .. 10 (top)
@@ -260,22 +381,158 @@ function renderStats(target, items) {
 // Load everything
 // ---------------------------------------------------------------------------
 
+// First full load. Returns true on success. On failure the page shows the
+// error, and the poll loop keeps retrying quietly.
 async function loadShots() {
-  clearError();
   try {
-    allShots = await api("shots?select=*&order=created_at.desc");
+    allShots = await source.listShots();
   } catch (e) {
-    allShots = [];
-    showError(e.message);
+    if (!loaded) {
+      allShots = [];
+      rebuildDayIndex();
+      weekStart = mondayOf(new Date());
+      renderAll();
+      showError(e.message);
+    }
+    return false;
   }
+  loaded = true;
+  clearError();
+  newestIso = allShots.length ? allShots[0].created_at : null;
+  rebuildDayIndex();
   heroIndex = 0;
   weekStart = mondayOf(allShots.length ? new Date(allShots[0].created_at) : new Date());
   renderAll();
+  return true;
 }
 
 function renderAll() {
   renderHero();
   renderWeek();
+}
+
+// Redraw only the parts of the page that show this shot's readings.
+function refreshShotViews(id) {
+  const shot = allShots.find((s) => s.id === id);
+  if (!shot) return;
+  const card = $("stack").querySelector(`.card[data-id="${id}"]:not(.leaving)`);
+  if (card) fillCardMeta(card, shot);
+  const day = ymd(shot.created_at);
+  if (shotsOnDay(day)[0]?.id === id) replaceDayTile(day);
+  if (detailId === id) renderDetailReadings(shot);
+}
+
+// ---------------------------------------------------------------------------
+// Live updates: poll for new shots
+// ---------------------------------------------------------------------------
+
+function startPolling() {
+  if (DEMO && !DEMO_LIVE) return;           // plain demo mode never polls
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(pollTimer);   // pause while the tab is hidden
+    else poll();                                    // catch up at once when it's back
+  });
+  schedulePoll();
+}
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (document.hidden) return;
+  pollTimer = setTimeout(poll, failures >= FAILS_BEFORE_SLOW ? POLL_SLOW_MS : POLL_MS);
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  clearTimeout(pollTimer);
+  try {
+    if (!loaded) {
+      if (!(await loadShots())) throw new Error("still can't load shots");
+    } else {
+      const fresh = await source.shotsSince(newestIso || EPOCH);
+      if (fresh.length) handleNewShots(fresh);
+      await refreshPending();
+    }
+    failures = 0;
+  } catch (e) {
+    failures++;                             // quiet: only the footer indicator changes
+  } finally {
+    polling = false;
+    updateLiveIndicator();
+    schedulePoll();
+  }
+}
+
+// New shots arrived (oldest first).
+function handleNewShots(fresh) {
+  const prevNewest = allShots[0];
+  const added = [];
+  for (const shot of fresh) {
+    if (allShots.some((s) => s.id === shot.id)) continue;
+    allShots.unshift(shot);
+    arrivedLive.add(shot.id);
+    added.push(shot);
+  }
+  if (added.length === 0) return;
+  newestIso = allShots[0].created_at;
+  rebuildDayIndex();
+
+  // Card stack: slide the new shot(s) in at the front.
+  if (!prevNewest) renderHero();
+  else {
+    added.forEach(addHeroCard);
+    heroIndex = 0;
+    void $("stack").offsetWidth;            // let the browser see the start position first...
+    updateHero();                           // ...so this change animates
+  }
+
+  // Week view: if it was showing the newest week, follow the new shot into a
+  // new week; otherwise just redraw the day tiles that changed.
+  const newestWeek = mondayOf(new Date(allShots[0].created_at));
+  const wasOnNewestWeek = !prevNewest || weekStart.getTime() === mondayOf(new Date(prevNewest.created_at)).getTime();
+  if (wasOnNewestWeek && newestWeek.getTime() !== weekStart.getTime()) {
+    weekStart = newestWeek;
+    renderWeek();
+  } else {
+    new Set(added.map((s) => ymd(s.created_at))).forEach(replaceDayTile);
+    updateWeekMeta();
+  }
+
+  // Start tracking the new shots' readings (they show "Recording..." meanwhile).
+  added.forEach((s) => getReadings(s).then(() => refreshShotViews(s.id)).catch(() => {}));
+
+  // The detail view, if open, is left alone: just tell the user.
+  const last = added[added.length - 1];
+  showToast(added.length === 1
+    ? `New shot · ${hhmm(last.created_at)} · ${last.bean || "Unknown bean"}`
+    : `${added.length} new shots`);
+}
+
+// Footer indicator: "Live", or "Offline" after repeated failures.
+function updateLiveIndicator() {
+  const state = DEMO ? (DEMO_LIVE ? "demo-live" : "demo") : (failures >= FAILS_BEFORE_SLOW ? "offline" : "live");
+  if (state === liveState) return;          // don't touch the DOM if nothing changed
+  liveState = state;
+  const text = { live: "Live", offline: "Offline", demo: "Demo", "demo-live": "Demo · live" }[state];
+  $("live").dataset.state = state;
+  $("live-text").textContent = text;
+  $("live").title = state === "offline"
+    ? "Can't reach the database right now. Retrying every 30 seconds."
+    : state === "live" ? "Checking for new shots every 10 seconds." : "Demo data, not the real database.";
+}
+
+// Small message at the bottom of the screen that fades away by itself.
+let toastTimer = null;
+function showToast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.hidden = false;
+  requestAnimationFrame(() => t.classList.add("show"));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.remove("show");
+    setTimeout(() => { if (!t.classList.contains("show")) t.hidden = true; }, 300);
+  }, 4000);
 }
 
 // ---------------------------------------------------------------------------
@@ -293,7 +550,7 @@ function renderHero() {
 
   if (recent.length === 0) {
     $("hero-date").textContent = "No shots yet";
-    $("hero-bean").textContent = "Press the BOOT button on the board to pull your first shot, then reload this page.";
+    $("hero-bean").textContent = "Press the BOOT button on the board to pull your first shot. It will appear here by itself.";
     $("hero-hint").hidden = true;
     $("hero-prev").hidden = $("hero-next").hidden = true;
     $("hero-count").textContent = "";
@@ -303,45 +560,83 @@ function renderHero() {
   $("hero-prev").hidden = $("hero-next").hidden = false;
 
   recent.forEach((shot, i) => {
-    const card = el("button", "card");
-    card.type = "button";
+    const card = makeCard(shot);
     card.dataset.index = i;
-    card.dataset.id = shot.id;   // lets closeDetail() find it again after a redraw
-    card.addEventListener("click", () => {
-      // Front card opens the shot; a card behind it comes to the front.
-      if (i === heroIndex) openDetail(shot.id, card);
-      else { heroIndex = i; updateHero(); }
-    });
-
-    // Coffee photo at the top of the card (decorative, so empty alt text).
-    const photo = el("div", "photo");
-    const img = el("img");
-    img.src = COFFEE_IMAGES[shot.id % COFFEE_IMAGES.length];
-    img.alt = "";
-    img.loading = "lazy";
-    photo.append(img);
-    const body = el("div", "card-body");
-    const top = el("div", "row-between");
-    top.append(el("span", "label", "Logged"), el("span", "label", hhmm(shot.created_at)));
-    const meta = el("div", "card-meta", " ");
-    body.append(top, el("div", "card-date", dayMonth(shot.created_at)),
-                el("div", "card-bean", shot.bean || "Unknown bean"), meta);
-    card.append(photo, body);
     stack.append(card);
-
-    // Fill in the numbers once this shot's readings arrive.
-    getReadings(shot.id).then((readings) => {
-      const s = shotStats(readings);
-      meta.textContent = `${fmt(s.weightFinal, 0)} g out / ${fmt(s.tempAvg, 0)} °C / ${s.seconds ?? "-"} s`;
-    }).catch((e) => showError(e.message));
   });
   updateHero();
+}
+
+// One card of the stack (position is set later by updateHero).
+function makeCard(shot) {
+  const card = el("button", "card");
+  card.type = "button";
+  card.dataset.id = shot.id;   // lets other code find this shot's card
+  card.addEventListener("click", () => {
+    // Front card opens the shot; a card behind it comes to the front.
+    const i = Number(card.dataset.index);
+    if (i === heroIndex) openDetail(shot.id, card);
+    else { heroIndex = i; updateHero(); }
+  });
+
+  // Coffee photo at the top of the card (decorative, so empty alt text).
+  const photo = el("div", "photo");
+  const img = el("img");
+  img.src = COFFEE_IMAGES[Math.abs(Number(shot.id) || 0) % COFFEE_IMAGES.length];
+  img.alt = "";
+  img.loading = "lazy";
+  photo.append(img);
+  const body = el("div", "card-body");
+  const top = el("div", "row-between");
+  top.append(el("span", "label", "Logged"), el("span", "label", hhmm(shot.created_at)));
+  const meta = el("div", "card-meta", " ");
+  body.append(top, el("div", "card-date", dayMonth(shot.created_at)),
+              el("div", "card-bean", shot.bean || "Unknown bean"), meta);
+  card.append(photo, body);
+  fillCardMeta(card, shot);
+  return card;
+}
+
+// "36 g out / 93 °C / 30 s" line on a card, or "Recording..." while the
+// readings are still arriving.
+function fillCardMeta(card, shot) {
+  const meta = card.querySelector(".card-meta");
+  getReadings(shot).then((readings) => {
+    if (isRecording(shot.id)) {
+      meta.replaceChildren(recordingLabel());
+    } else {
+      const s = shotStats(readings);
+      meta.textContent = `${fmt(s.weightFinal, 0)} g out / ${fmt(s.tempAvg, 0)} °C / ${s.seconds ?? "-"} s`;
+    }
+  }).catch(() => { meta.textContent = " "; });
+}
+
+// Put a new shot's card at the front of the stack. It starts off to the left
+// (position -1) and slides in when updateHero() runs; the card that drops off
+// the end slides away and is then removed, so the stack stays at 5 cards.
+function addHeroCard(shot) {
+  const stack = $("stack");
+  const card = makeCard(shot);
+  card.dataset.pos = -1;
+  card.style.setProperty("--pos", 0);
+  stack.prepend(card);
+  const cards = [...stack.querySelectorAll(".card:not(.leaving)")];
+  cards.forEach((c, i) => { c.dataset.index = i; });
+  for (const old of cards.slice(HERO_COUNT)) {
+    old.classList.add("leaving");
+    old.dataset.pos = HERO_COUNT;
+    old.style.setProperty("--pos", HERO_COUNT);
+    old.tabIndex = -1;
+    old.setAttribute("aria-hidden", "true");
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setTimeout(() => old.remove(), reduced ? 0 : 500);
+  }
 }
 
 // Move the cards to their positions for the current heroIndex.
 function updateHero() {
   const recent = recentShots();
-  for (const card of $("stack").children) {
+  for (const card of $("stack").querySelectorAll(".card:not(.leaving)")) {
     const pos = Number(card.dataset.index) - heroIndex;   // 0 = front, -1 = already swiped away
     card.dataset.pos = pos < 0 ? -1 : pos;
     card.style.setProperty("--pos", Math.max(pos, 0));
@@ -362,13 +657,18 @@ function updateHero() {
 // 2. Week view
 // ---------------------------------------------------------------------------
 
-// Shots of one local day, newest first
-function shotsOnDay(day) {
-  return allShots.filter((s) => ymd(s.created_at) === day);
+function weekDays() {
+  return [...Array(7)].map((_, i) => addDays(weekStart, i));
 }
 
 function renderWeek() {
-  const days = [...Array(7)].map((_, i) => addDays(weekStart, i));
+  $("days").replaceChildren(...weekDays().map(makeDayTile));
+  updateWeekMeta();
+}
+
+// Heading, arrow buttons and empty message of the week view.
+function updateWeekMeta() {
+  const days = weekDays();
   const first = days[0], last = days[6];
   // "21 – 27 Dec", or "29 Dec – 4 Jan" when the week crosses a month
   $("week-range").textContent = first.getMonth() === last.getMonth()
@@ -379,39 +679,62 @@ function renderWeek() {
   const oldest = allShots.length ? new Date(allShots[allShots.length - 1].created_at) : new Date();
   $("week-prev").disabled = weekStart <= mondayOf(oldest);
 
-  $("days").replaceChildren(...days.map((d) => {
-    const key = ymd(d);
-    const pours = shotsOnDay(key);              // newest first
-    const tile = el("button", "day" + (pours.length ? " has-shots" : ""));
-    tile.type = "button";
-    tile.disabled = pours.length === 0;
-    const top = el("div", "top");
-    top.append(el("span", "dow", weekday(d)), el("span", "num", String(d.getDate())));
-    const mini = el("div", "mini");
-    const bottom = el("div", "bottom");
-    if (pours.length) {
-      bottom.append(el("span", null, pours[0].bean || "Unknown bean"),
-                    el("span", null, pours.length > 1 ? `${pours.length} pours` : ""));
-      getReadings(pours[0].id).then((r) => mini.replaceChildren(miniTrace(r))).catch(() => {});
-      tile.dataset.id = pours[0].id;   // lets closeDetail() find it again after a redraw
-      tile.setAttribute("aria-label", `${weekday(d)} ${dayMonth(d)}: ${pours.length} pour${pours.length > 1 ? "s" : ""}. Open the latest.`);
-      // Open the day's latest pour; the detail view lets you switch to the others.
-      tile.addEventListener("click", () => openDetail(pours[0].id, tile));
-    } else {
-      mini.style.background = "none";
-      bottom.append(el("span", null, "No log"));
-    }
-    tile.append(top, mini, bottom);
-    return tile;
-  }));
-
+  const anyThisWeek = days.some((d) => shotsOnDay(ymd(d)).length > 0);
   const empty = $("week-empty");
   if (allShots.length === 0) {
-    empty.textContent = "No shots yet. Press the BOOT button on the board to record one, then reload this page.";
-  } else if (!days.some((d) => shotsOnDay(ymd(d)).length)) {
+    empty.textContent = loaded ? "No shots yet. Press the BOOT button on the board to record one." : "";
+  } else if (!anyThisWeek) {
     empty.textContent = "No pours this week. Use the arrows to see other weeks.";
   }
-  empty.hidden = days.some((d) => shotsOnDay(ymd(d)).length > 0);
+  empty.hidden = anyThisWeek || !empty.textContent;
+}
+
+// One day tile.
+function makeDayTile(d) {
+  const key = ymd(d);
+  const pours = shotsOnDay(key);              // newest first
+  const tile = el("button", "day" + (pours.length ? " has-shots" : ""));
+  tile.type = "button";
+  tile.dataset.day = key;
+  tile.disabled = pours.length === 0;
+  const top = el("div", "top");
+  top.append(el("span", "dow", weekday(d)), el("span", "num", String(d.getDate())));
+  const mini = el("div", "mini");
+  const bottom = el("div", "bottom");
+  if (pours.length) {
+    const latest = pours[0];
+    bottom.append(el("span", null, latest.bean || "Unknown bean"),
+                  el("span", null, pours.length > 1 ? `${pours.length} pours` : ""));
+    getReadings(latest).then((r) => {
+      if (isRecording(latest.id)) {
+        mini.classList.add("is-recording");
+        mini.replaceChildren(recordingLabel());     // no half-drawn trace
+      } else {
+        mini.classList.remove("is-recording");
+        mini.replaceChildren(miniTrace(r));
+      }
+    }).catch(() => {});
+    tile.dataset.id = latest.id;   // lets closeDetail() find it again after a redraw
+    tile.setAttribute("aria-label", `${weekday(d)} ${dayMonth(d)}: ${pours.length} pour${pours.length > 1 ? "s" : ""}. Open the latest.`);
+    // Open the day's latest pour; the detail view lets you switch to the others.
+    tile.addEventListener("click", () => openDetail(latest.id, tile));
+  } else {
+    mini.style.background = "none";
+    bottom.append(el("span", null, "No log"));
+  }
+  tile.append(top, mini, bottom);
+  return tile;
+}
+
+// Swap one day's tile for a freshly built one (only if it's on screen),
+// keeping keyboard focus on it if it had it.
+function replaceDayTile(key) {
+  const old = $("days").querySelector(`.day[data-day="${key}"]`);
+  if (!old) return;
+  const fresh = makeDayTile(parseYmd(key));
+  const hadFocus = document.activeElement === old;
+  old.replaceWith(fresh);
+  if (hadFocus) fresh.focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -439,8 +762,27 @@ function openDetail(id, fromElement) {
   $("table-wrap").hidden = true;
   renderStats($("d-stats"), [["-", "g out"], ["-", "°C avg"], ["-", "seconds"], ["-", "bar peak"], ["-", "g/s avg"]]);
 
-  getReadings(id).then((readings) => {
-    if (detailId !== id) return;      // closed or switched meanwhile
+  getReadings(shot).then(() => {
+    if (detailId === id) renderDetailReadings(shot);
+  }).catch((e) => {
+    if (detailId !== id) return;
+    $("charts-empty").textContent = "Couldn't load the readings for this shot.";
+    showError(e.message);
+  });
+}
+
+// Numbers, charts and table of the open shot (or "Recording..." while its
+// readings are still arriving).
+function renderDetailReadings(shot) {
+  if (isRecording(shot.id)) {
+    destroyCharts();
+    $("charts-empty").replaceChildren(recordingLabel(), " The trace appears as soon as the board has finished uploading.");
+    $("charts-empty").hidden = false;
+    $("table-wrap").hidden = true;
+    return;
+  }
+  getReadings(shot).then((readings) => {
+    if (detailId !== shot.id) return;
     const s = shotStats(readings);
     renderStats($("d-stats"), [
       [fmt(s.weightFinal, 1), "g out"], [fmt(s.tempAvg, 1), "°C avg"], [String(s.seconds ?? "-"), "seconds"],
@@ -448,9 +790,6 @@ function openDetail(id, fromElement) {
     ]);
     renderCharts(readings, s);
     renderTable(readings);
-  }).catch((e) => {
-    $("charts-empty").textContent = "Couldn't load the readings for this shot.";
-    showError(e.message);
   });
 }
 
@@ -460,9 +799,9 @@ function closeDetail() {
   destroyCharts();
   $("detail").hidden = true;
   document.body.classList.remove("no-scroll");
-  // Put keyboard focus back where it was. If saving redrew the page, the old
-  // element is gone, so find its redrawn twin (same kind, same data-id),
-  // falling back to anything showing this shot.
+  // Put keyboard focus back where it was. If the page was redrawn meanwhile,
+  // the old element is gone, so find its redrawn twin (same kind, same
+  // data-id), falling back to anything showing this shot.
   let target = lastFocus;
   if (!target || !document.contains(target)) {
     const kind = lastFocus && lastFocus.classList.contains("day") ? ".day" : ".card";
@@ -509,13 +848,14 @@ function destroyCharts() {
 // has its own y scale, so temperature (~93) doesn't flatten pressure (~9).
 function renderCharts(readings, stats) {
   destroyCharts();
+  $("charts-empty").hidden = false;
   if (readings.length === 0) {
     $("charts-empty").textContent = "This shot has no readings. The upload may have failed: check the board's serial log.";
     return;
   }
 
   const flow = flowSeries(readings);
-  const valuesOf = (key) => (key === "flow" ? flow : readings.map((r) => r[key]));
+  const valuesOf = (key) => (key === "flow" ? flow : readings.map((r) => (Number.isFinite(r[key]) ? r[key] : null)));
   const maxOf = (key) => Math.max(...valuesOf(key).filter((v) => v != null));
   const minOf = (key) => Math.min(...valuesOf(key).filter((v) => v != null));
 
@@ -684,11 +1024,7 @@ async function saveShot(event) {
 
   $("save").disabled = true;
   try {
-    await api(`shots?id=eq.${encodeURIComponent(detailId)}`, {
-      method: "PATCH",
-      headers: { Prefer: "return=minimal" },
-      body: JSON.stringify(changes),
-    });
+    await source.updateShot(detailId, changes);
     // Update our copy instead of reloading everything.
     const shot = allShots.find((s) => s.id === detailId);
     Object.assign(shot, changes);
@@ -733,8 +1069,9 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && detailId != null) closeDetail();
 });
 
+updateLiveIndicator();
 if (typeof Chart === "undefined") {
   showError("Chart.js didn't load from cdn.jsdelivr.net. Check your internet connection and reload.");
 } else {
-  loadShots();
+  loadShots().then(startPolling);
 }
