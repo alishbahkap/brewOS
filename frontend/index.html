@@ -5,90 +5,142 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>brewOS - shot log</title>
   <link rel="icon" href="data:,">  <!-- no favicon file; stops a 404 in the console -->
+  <!-- Fonts from cdn.jsdelivr.net (Fontsource): Montserrat for the thin
+       display headings, Inter for small text. -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/200.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/300.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/400.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/500.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <h1>brewOS</h1>
-    <p class="tagline">Espresso shot log</p>
-    <button id="refresh" class="ghost" type="button">Refresh</button>
-  </header>
+  <div class="page">
+    <header class="brand">BREWOS_</header>
 
-  <!-- Problems loading data (missing config, network, permissions) show here. -->
-  <div id="error" class="banner" role="alert" hidden></div>
+    <!-- Problems loading data (missing config, network, permissions) show here. -->
+    <div id="error" class="banner" role="alert" hidden></div>
 
-  <main class="layout">
-    <!-- LEFT: list of shots with sorting and filters -->
-    <section class="panel catalogue" aria-labelledby="cat-title">
-      <h2 id="cat-title">Shots</h2>
-
-      <div class="filters">
-        <label>Sort
-          <select id="sort">
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="rating">Rating, best first</option>
-          </select>
-        </label>
-        <label>Min rating
-          <select id="min-rating">
-            <option value="0">Any</option>
-            <option value="1">1+</option>
-            <option value="2">2+</option>
-            <option value="3">3+</option>
-            <option value="4">4+</option>
-            <option value="5">5</option>
-          </select>
-        </label>
-        <label>From
-          <input id="from" type="date">
-        </label>
-        <label>To
-          <input id="to" type="date">
-        </label>
-        <button id="clear-filters" class="ghost small" type="button">Clear filters</button>
+    <!-- ============ 1. HERO: most recent shots as a card stack ============ -->
+    <section class="hero" aria-labelledby="hero-date">
+      <div class="hero-text">
+        <p class="label">Last logged</p>
+        <h1 id="hero-date" class="display">&nbsp;</h1>
+        <p id="hero-bean" class="sub"></p>
+        <hr>
+        <p id="hero-hint" class="small muted">Swipe through your recent pours</p>
+        <div class="pager">
+          <button id="hero-prev" class="round light" type="button" aria-label="Newer pour">&larr;</button>
+          <button id="hero-next" class="round dark" type="button" aria-label="Older pour">&rarr;</button>
+          <span id="hero-count" class="label"></span>
+        </div>
       </div>
+      <div id="stack" class="stack" aria-label="Recent pours"></div>
+    </section>
 
-      <p id="count" class="muted"></p>
+    <!-- ============ 2. WEEK VIEW ============ -->
+    <section class="week" aria-labelledby="week-range">
+      <div class="row-between">
+        <div>
+          <p class="label">Week view</p>
+          <h2 id="week-range" class="display">&nbsp;</h2>
+        </div>
+        <div class="pager">
+          <button id="week-prev" class="round light" type="button" aria-label="Previous week">&larr;</button>
+          <button id="week-next" class="round dark" type="button" aria-label="Next week">&rarr;</button>
+        </div>
+      </div>
+      <div id="days" class="days"></div>
+
+      <div id="day-detail" class="day-detail">
+        <div>
+          <p id="day-logged" class="label"></p>
+          <h3 id="day-date" class="display medium"></h3>
+          <p id="day-bean" class="sub small-sub"></p>
+          <div id="day-pours" class="pills"></div>
+          <div class="day-actions">
+            <button id="day-open" class="link" type="button">View full trace</button>
+            <span id="day-rating" class="dots"></span>
+          </div>
+        </div>
+        <div id="day-stats" class="stats inline"></div>
+      </div>
+    </section>
+
+    <!-- ============ 3. CATALOGUE ============ -->
+    <section class="catalogue" aria-labelledby="cat-title">
+      <div class="row-between wrap">
+        <div>
+          <p class="label">All shots</p>
+          <h2 id="cat-title" class="display">Catalogue</h2>
+        </div>
+        <div class="toolbar">
+          <div class="segmented" role="group" aria-label="Sort">
+            <button type="button" data-sort="newest" aria-pressed="true">Newest</button>
+            <button type="button" data-sort="rating" aria-pressed="false">Best rated</button>
+          </div>
+          <label class="inline-field">
+            <span class="label">Min rating</span>
+            <select id="min-rating">
+              <option value="0">Any</option>
+              <option value="1">1+</option>
+              <option value="2">2+</option>
+              <option value="3">3+</option>
+              <option value="4">4+</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <label class="inline-field">
+            <span class="label">From</span>
+            <input id="from" type="date">
+          </label>
+          <label class="inline-field">
+            <span class="label">To</span>
+            <input id="to" type="date">
+          </label>
+          <button id="clear-filters" class="link" type="button" hidden>Clear</button>
+        </div>
+      </div>
       <ul id="shot-list" class="shot-list"></ul>
       <p id="list-empty" class="empty" hidden></p>
     </section>
+  </div>
 
-    <!-- RIGHT: details of the selected shot -->
-    <section class="panel detail" aria-live="polite">
-      <p id="detail-empty" class="empty">Pick a shot on the left to see its profile.</p>
+  <!-- ============ 4. SHOT DETAIL (full-screen overlay) ============ -->
+  <div id="detail" class="detail" role="dialog" aria-modal="true" aria-labelledby="d-date" hidden>
+    <div class="detail-inner">
+      <header class="detail-top">
+        <span class="brand">BREWOS_</span>
+        <button id="d-close" class="round outline close" type="button" aria-label="Close">&times;</button>
+      </header>
 
-      <div id="detail" hidden>
-        <h2 id="detail-title"></h2>
-        <p id="detail-sub" class="muted"></p>
+      <div class="detail-grid">
+        <div class="detail-info">
+          <p id="d-logged" class="label"></p>
+          <h2 id="d-date" class="display huge"></h2>
+          <p id="d-bean" class="sub"></p>
+          <p id="d-rating" class="dots big"></p>
+          <hr>
 
-        <!-- One small chart per sensor, sharing the same time axis. -->
-        <div id="charts" class="charts"></div>
-        <p id="charts-empty" class="empty" hidden></p>
-
-        <details id="table-wrap" class="data-table" hidden>
-          <summary>Show readings as a table</summary>
-          <div class="table-scroll">
-            <table>
-              <thead><tr><th>Time (s)</th><th>Temp (°C)</th><th>Pressure (bar)</th><th>Weight (g)</th></tr></thead>
-              <tbody id="table-body"></tbody>
-            </table>
+          <!-- Read-only view -->
+          <div id="d-view">
+            <dl class="facts">
+              <dt>Roast date</dt><dd id="d-roast"></dd>
+              <dt>Rested</dt><dd id="d-rested"></dd>
+              <dt>Grind</dt><dd id="d-grind"></dd>
+              <dt>Shot</dt><dd id="d-id"></dd>
+              <dt>Notes</dt><dd id="d-notes"></dd>
+            </dl>
+            <div id="d-stats" class="stats grid"></div>
+            <button id="d-edit" class="link" type="button">Edit details</button>
+            <span id="save-status" class="small muted" role="status"></span>
           </div>
-        </details>
 
-        <form id="edit-form" class="edit-form">
-          <h3>Edit shot</h3>
-          <div class="form-grid">
-            <label>Bean
-              <input id="f-bean" type="text" maxlength="200">
-            </label>
-            <label>Roast date
-              <input id="f-date" type="date">
-            </label>
-            <label>Grind setting
-              <input id="f-grind" type="number" step="0.1">
-            </label>
-            <label>Rating
+          <!-- Edit form (PATCH /rest/v1/shots?id=eq.<id>) -->
+          <form id="edit-form" class="edit-form" hidden>
+            <label><span class="label">Bean</span><input id="f-bean" type="text" maxlength="200"></label>
+            <label><span class="label">Roast date</span><input id="f-date" type="date"></label>
+            <label><span class="label">Grind</span><input id="f-grind" type="number" step="0.1"></label>
+            <label><span class="label">Rating</span>
               <select id="f-rating">
                 <option value="">Not rated</option>
                 <option value="5">5 - excellent</option>
@@ -98,18 +150,32 @@
                 <option value="1">1 - bad</option>
               </select>
             </label>
-            <label class="wide">Notes
-              <textarea id="f-notes" rows="3"></textarea>
-            </label>
-          </div>
-          <div class="form-actions">
-            <button id="save" type="submit">Save</button>
-            <span id="save-status" class="muted" role="status"></span>
-          </div>
-        </form>
+            <label class="wide"><span class="label">Notes</span><textarea id="f-notes" rows="3"></textarea></label>
+            <div class="form-actions wide">
+              <button id="save" class="solid" type="submit">Save</button>
+              <button id="cancel" class="link" type="button">Cancel</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Dark card with one small chart per sensor -->
+        <div class="trace-card">
+          <p class="label light">Shot trace</p>
+          <div id="charts" class="charts"></div>
+          <p id="charts-empty" class="empty dark" hidden></p>
+          <details id="table-wrap" class="data-table" hidden>
+            <summary class="label light">View data table</summary>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>Time (s)</th><th>Pressure (bar)</th><th>Temp (°C)</th><th>Weight (g)</th><th>Flow (g/s)</th></tr></thead>
+                <tbody id="table-body"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
       </div>
-    </section>
-  </main>
+    </div>
+  </div>
 
   <!-- Chart.js from a CDN: no build tools needed. -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
