@@ -222,10 +222,10 @@ static void add_number_or_null(cJSON *obj, const char *name, double value)
 
 long long supabase_create_shot(void)
 {
-    // Body: {"bean":"SIMULATED","notes":"simulated"}
+    // Body: {"bean":"SIMULATED","notes":"SIMULATED"}
     cJSON *shot = cJSON_CreateObject();
     cJSON_AddStringToObject(shot, "bean", "SIMULATED");
-    cJSON_AddStringToObject(shot, "notes", "simulated");
+    cJSON_AddStringToObject(shot, "notes", "SIMULATED");
     char *body = cJSON_PrintUnformatted(shot);
     cJSON_Delete(shot);
 

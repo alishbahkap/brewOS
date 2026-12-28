@@ -574,6 +574,10 @@ function recentShots() {
 // edit form records it.
 const shotTitle = (shot) => shot.bean || "Unknown bean";
 
+// Notes as shown on the page. Older simulated shots have the note
+// "simulated" in lower case; show it in capitals like the title.
+const notesText = (shot) => (typeof shot.notes === "string" && shot.notes.trim().toLowerCase() === "simulated" ? "SIMULATED" : shot.notes);
+
 function renderHero() {
   const recent = recentShots();
   const track = $("stack");
@@ -640,7 +644,7 @@ function fillCardMeta(card, shot) {
       return;
     }
     const rating = el("span", "rating", shot.rating ? `Rated ${shot.rating} / 5` : "Not rated");
-    meta.replaceChildren(rating, el("span", "notes", shot.notes || "No notes"));
+    meta.replaceChildren(rating, el("span", "notes", notesText(shot) || "No notes"));
   };
   show();
   getReadings(shot).then(show).catch(() => {});
@@ -855,7 +859,7 @@ function openDetail(id, fromElement) {
   $("charts-empty").textContent = "Loading readings...";
   $("charts-empty").hidden = false;
   $("table-wrap").hidden = true;
-  renderStats($("d-stats"), [["-", "g out"], ["-", "°C avg"], ["-", "seconds"], ["-", "bar peak"], ["-", "g/s avg"]]);
+  renderStats($("d-stats"), [["-", "g out"], ["-", "°C avg"], ["-", "sec shot time"], ["-", "bar peak"], ["-", "g/s avg"]]);
 
   getReadings(shot).then(() => {
     if (detailId === id) renderDetailReadings(shot);
@@ -880,7 +884,7 @@ function renderDetailReadings(shot) {
     if (detailId !== shot.id) return;
     const s = shotStats(readings);
     renderStats($("d-stats"), [
-      [fmt(s.weightFinal, 1), "g out"], [fmt(s.tempAvg, 1), "°C avg"], [String(s.seconds ?? "-"), "seconds"],
+      [fmt(s.weightFinal, 1), "g out"], [fmt(s.tempAvg, 1), "°C avg"], [String(s.seconds ?? "-"), "sec shot time"],
       [fmt(s.pressurePeak, 1), "bar peak"], [fmt(s.flowAvg, 2), "g/s avg"],
     ]);
     renderCharts(readings, s);
@@ -908,14 +912,17 @@ function closeDetail() {
 
 // If the shot's day has more than one pour, show one pill per pour
 // ("19:40", "19:27") so you can switch between them without leaving.
+// Each button is one pour, labelled with the time it was logged (not how
+// long it took: that's the "seconds" number below).
 function renderDayPours(shot) {
   const pours = shotsOnDay(ymd(shot.created_at));
-  const box = $("d-pours");
-  box.hidden = pours.length < 2;
-  box.replaceChildren(...pours.map((p) => {
-    const pill = el("button", "pill", `${hhmm(p.created_at)} · ${shotTitle(p)}`);
+  $("d-pours-box").hidden = pours.length < 2;
+  $("d-pours-label").textContent = `${pours.length} pours on ${dayMonth(shot.created_at)} · logged at`;
+  $("d-pours").replaceChildren(...pours.map((p) => {
+    const pill = el("button", "pill", hhmm(p.created_at));
     pill.type = "button";
     pill.setAttribute("aria-pressed", String(p.id === shot.id));
+    pill.setAttribute("aria-label", `Pour logged at ${hhmm(p.created_at)}`);
     pill.addEventListener("click", () => { if (p.id !== detailId) openDetail(p.id, lastFocus); });
     return pill;
   }));
@@ -929,7 +936,7 @@ function fillDetailInfo(shot) {
   $("d-grind").textContent = shot.grind ?? "Not set";
   $("d-rating-text").textContent = shot.rating ? `${shot.rating} / 5` : "Not rated";
   $("d-id").textContent = `#${shot.id}`;
-  $("d-notes").textContent = shot.notes || "-";
+  $("d-notes").textContent = notesText(shot) || "-";
 }
 
 function destroyCharts() {

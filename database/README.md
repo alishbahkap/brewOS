@@ -17,7 +17,7 @@ The ESP32 and the web dashboard both talk to it through Supabase's REST API
 | `bean`       | text          | Coffee bean name. The firmware writes `SIMULATED` while sensors are fake. It's the title line on the dashboard's cards; **to do:** later this should be the drink name (Latte, Cappuccino...) instead of `SIMULATED`. |
 | `rating`     | bigint        | Your rating, 1 (worst) to 5 (best). The `rating_range` check rejects anything else. Empty until you rate it. |
 | `date`       | date          | Roast date of the beans. |
-| `notes`      | text          | Free-text tasting notes. The firmware writes `simulated`. |
+| `notes`      | text          | Free-text tasting notes. The firmware writes `SIMULATED` (older shots say `simulated`; the dashboard shows both in capitals). |
 | `grind`      | real          | Grinder setting. |
 
 The firmware only fills in `bean` and `notes`; you fill in the rest later in
