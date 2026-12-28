@@ -5,6 +5,8 @@
 //   GET   /rest/v1/shots?created_at=gt.<time>     shots newer than <time> (live polling)
 //   GET   /rest/v1/readings?shot_id=eq.<id>       readings of one shot
 //   PATCH /rest/v1/shots?id=eq.<id>               edit a shot (signed-in owner only)
+//   POST  /storage/v1/object/list/shot-photos      which shots have your own photo
+//   POST/DELETE /storage/v1/object/shot-photos/<id>.jpg   upload / remove a photo (owner only)
 // Reads use only the publishable key, in the "apikey" header. Edits also send
 // the owner's own access token as "Authorization: Bearer ..." (see auth.js);
 // the publishable key is never sent as a Bearer token.
@@ -72,6 +74,14 @@ let weekStart = null;            // Date: Monday of the week shown in week view
 let detailId = null;             // shot open in the detail overlay (null = closed)
 let charts = [];                 // Chart.js instances in the detail overlay
 let lastFocus = null;            // element to re-focus when the overlay closes
+
+// Your own photos (Supabase Storage bucket "shot-photos", one <id>.jpg per
+// shot). Shots without one use a stock coffee photo.
+const photos = new Map();        // shot id -> photo URL
+const PHOTO_BUCKET = "shot-photos";
+const PHOTO_MAX_PX = 1600;       // longest side after shrinking
+const PHOTO_EVERY_POLLS = 6;     // re-check the photo list about once a minute
+let pollCount = 0;
 
 let pollTimer = null;            // setTimeout handle of the next poll
 let polling = false;             // a poll is running right now
@@ -469,6 +479,7 @@ async function poll() {
       const fresh = await source.shotsSince(newestIso || EPOCH);
       if (fresh.length) handleNewShots(fresh);
       await refreshPending();
+      if (++pollCount % PHOTO_EVERY_POLLS === 0) loadPhotos();
     }
     failures = 0;
   } catch (e) {
@@ -516,7 +527,7 @@ function handleNewShots(fresh) {
   // The detail view, if open, is left alone: just tell the user.
   const last = added[added.length - 1];
   showToast(added.length === 1
-    ? `New shot · ${hhmm(last.created_at)} · ${drinkLabel(last)}`
+    ? `New shot · ${hhmm(last.created_at)} · ${shotTitle(last)}`
     : `${added.length} new shots`);
 }
 
@@ -557,9 +568,11 @@ function recentShots() {
   return allShots.slice(0, HERO_COUNT);   // allShots is already newest first
 }
 
-// What the drink was ("Latte", "Cappuccino"...). Shots without a drink yet
-// show their bean instead (simulated shots say "SIMULATED").
-const drinkLabel = (shot) => shot.drink || shot.bean || "Unknown drink";
+// Title line of a shot (cards, week tiles, detail view): the "bean" field.
+// NOTE: the firmware still writes "SIMULATED" here. Later this line should
+// show the drink name instead (Latte, Cappuccino...), once the board or the
+// edit form records it.
+const shotTitle = (shot) => shot.bean || "Unknown bean";
 
 // How many cards fit side by side right now (3, or fewer on small screens;
 // set by --per in style.css).
@@ -607,19 +620,19 @@ function makeCard(shot) {
   top.append(el("span", "label", "Logged"), el("span", "label", hhmm(shot.created_at)));
   body.append(top,
               el("div", "card-date", dayMonth(shot.created_at)),
-              el("div", "card-title", drinkLabel(shot)),
+              el("div", "card-title", shotTitle(shot)),
               el("div", "card-meta", " "));
 
   // Coffee photo (decorative, so empty alt text).
   const photo = el("div", "photo");
   const img = el("img");
-  img.src = COFFEE_IMAGES[Math.abs(Number(shot.id) || 0) % COFFEE_IMAGES.length];
+  img.src = photoUrl(shot.id);
   img.alt = "";
   img.loading = "lazy";
   photo.append(img);
 
   card.append(body, photo);
-  card.setAttribute("aria-label", `${dayMonth(shot.created_at)} ${hhmm(shot.created_at)}, ${drinkLabel(shot)}. Open full shot.`);
+  card.setAttribute("aria-label", `${dayMonth(shot.created_at)} ${hhmm(shot.created_at)}, ${shotTitle(shot)}. Open full shot.`);
   fillCardMeta(card, shot);
   return card;
 }
@@ -633,8 +646,8 @@ function fillCardMeta(card, shot) {
       meta.replaceChildren(recordingLabel());
       return;
     }
-    const rating = el("span", "rating", shot.rating ? `${shot.rating} / 5` : "Not rated");
-    meta.replaceChildren(rating, shot.notes ? ` · ${shot.notes}` : "");
+    const rating = el("span", "rating", shot.rating ? `Rated ${shot.rating} / 5` : "Not rated");
+    meta.replaceChildren(rating, el("span", "notes", shot.notes || "No notes"));
   };
   show();
   getReadings(shot).then(show).catch(() => {});
@@ -691,7 +704,7 @@ function updateHero() {
   if (recent.length) {
     const newest = recent[0];
     $("hero-date").textContent = `${dayMonth(newest.created_at)},`;
-    $("hero-bean").textContent = drinkLabel(newest);
+    $("hero-bean").textContent = shotTitle(newest);
     const last = Math.min(heroIndex + per, recent.length);
     const first = pad(heroIndex + 1);
     $("hero-count").textContent = recent.length <= per ? `${pad(recent.length)} / ${pad(recent.length)}`
@@ -755,7 +768,7 @@ function makeDayTile(d) {
   const bottom = el("div", "bottom");
   if (pours.length) {
     const latest = pours[0];
-    bottom.append(el("span", null, drinkLabel(latest)),
+    bottom.append(el("span", null, shotTitle(latest)),
                   el("span", null, pours.length > 1 ? `${pours.length} pours` : ""));
     getReadings(latest).then((r) => {
       if (isRecording(latest.id)) {
@@ -767,7 +780,7 @@ function makeDayTile(d) {
       }
     }).catch(() => {});
     tile.dataset.id = latest.id;   // lets closeDetail() find it again after a redraw
-    tile.setAttribute("aria-label", `${weekday(d)} ${dayMonth(d)}, ${drinkLabel(latest)}: ${pours.length} pour${pours.length > 1 ? "s" : ""}. Open the latest.`);
+    tile.setAttribute("aria-label", `${weekday(d)} ${dayMonth(d)}, ${shotTitle(latest)}: ${pours.length} pour${pours.length > 1 ? "s" : ""}. Open the latest.`);
     // Open the day's latest pour; the detail view lets you switch to the others.
     tile.addEventListener("click", () => openDetail(latest.id, tile));
   } else {
@@ -869,7 +882,7 @@ function renderDayPours(shot) {
   const box = $("d-pours");
   box.hidden = pours.length < 2;
   box.replaceChildren(...pours.map((p) => {
-    const pill = el("button", "pill", `${hhmm(p.created_at)} · ${drinkLabel(p)}`);
+    const pill = el("button", "pill", `${hhmm(p.created_at)} · ${shotTitle(p)}`);
     pill.type = "button";
     pill.setAttribute("aria-pressed", String(p.id === shot.id));
     pill.addEventListener("click", () => { if (p.id !== detailId) openDetail(p.id, lastFocus); });
@@ -880,8 +893,7 @@ function renderDayPours(shot) {
 function fillDetailInfo(shot) {
   $("d-logged").textContent = `Logged ${weekday(shot.created_at)} at ${hhmm(shot.created_at)}`;
   $("d-date").textContent = dayMonth(shot.created_at);
-  $("d-bean").textContent = drinkLabel(shot);
-  $("d-bean-fact").textContent = shot.bean || "Not set";
+  $("d-bean").textContent = shotTitle(shot);
   $("d-roast").textContent = shot.date ? dayMonthYear(parseYmd(shot.date)) : "Not set";
   $("d-grind").textContent = shot.grind ?? "Not set";
   $("d-rating-text").textContent = shot.rating ? `${shot.rating} / 5` : "Not rated";
@@ -1065,7 +1077,207 @@ function renderEditControls(statusText = "") {
   status.id = "save-status";
   status.setAttribute("role", "status");
   box.append(button, status);
+  box.append(photoControls(detailId));
   $("d-view").append(box);
+}
+
+// ---------------------------------------------------------------------------
+// Your own photos (Supabase Storage)
+// ---------------------------------------------------------------------------
+
+// The photo for a shot: yours if you uploaded one, otherwise a stock photo
+// (always the same one for a shot: shot id modulo the number of photos).
+function photoUrl(id) {
+  return photos.get(Number(id)) || COFFEE_IMAGES[Math.abs(Number(id) || 0) % COFFEE_IMAGES.length];
+}
+
+// Send one request to the Storage API. Same error style as api().
+async function storageApi(path, options = {}) {
+  checkConfig();
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/storage/v1/${path}`, {
+      ...options, headers: { apikey: SUPABASE_KEY, ...(options.headers || {}) },
+    });
+  } catch (e) {
+    const err = new Error("Couldn't reach Supabase. Check your internet connection.");
+    err.status = 0;
+    throw err;
+  }
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (e) { /* not JSON */ }
+  if (!res.ok) {
+    const said = body && typeof body.message === "string" ? body.message : `HTTP ${res.status}`;
+    const err = new Error(said);
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+// Find out which shots have your own photo. Quiet on failure (cards just
+// keep their stock photos). Updates any card whose photo changed.
+async function loadPhotos() {
+  if (DEMO) return;
+  let files;
+  try {
+    files = await storageApi(`object/list/${PHOTO_BUCKET}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prefix: "", limit: 1000, offset: 0, sortBy: { column: "name", order: "asc" } }),
+    });
+  } catch (e) {
+    return;
+  }
+  if (!Array.isArray(files)) return;
+  const next = new Map();
+  for (const f of files) {
+    // Only accept names this page makes itself: "<digits>.jpg".
+    const m = typeof f?.name === "string" && /^(\d{1,15})\.jpg$/.exec(f.name);
+    if (!m) continue;
+    const version = encodeURIComponent(String(f.updated_at || f.created_at || ""));
+    next.set(Number(m[1]), `${SUPABASE_URL}/storage/v1/object/public/${PHOTO_BUCKET}/${m[1]}.jpg?v=${version}`);
+  }
+  const changed = [...new Set([...photos.keys(), ...next.keys()])].filter((id) => photos.get(id) !== next.get(id));
+  photos.clear();
+  next.forEach((url, id) => photos.set(id, url));
+  changed.forEach(updatePhotoViews);
+}
+
+// Show a shot's current photo wherever it appears.
+function updatePhotoViews(id) {
+  const img = $("stack").querySelector(`.card[data-id="${id}"] .photo img`);
+  if (img) img.src = photoUrl(id);
+  if (detailId === id && $("photo-thumb")) {
+    $("photo-thumb").src = photoUrl(id);
+    $("photo-remove").hidden = !photos.has(id);
+    $("photo-upload").textContent = photos.has(id) ? "Replace photo" : "Upload photo";
+  }
+}
+
+// Shrink a photo to at most PHOTO_MAX_PX on its longest side and re-save it
+// as JPEG. Re-saving also drops hidden data in the file, such as the GPS
+// location a phone camera stores.
+async function preparePhoto(file) {
+  if (!file.type.startsWith("image/")) throw new Error("That file isn't a picture.");
+  if (file.size > 40 * 1024 * 1024) throw new Error("That picture is too big (over 40 MB).");
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch (e) {
+    throw new Error("Couldn't read that picture. Try a JPG or PNG.");
+  }
+  const scale = Math.min(1, PHOTO_MAX_PX / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  for (const quality of [0.85, 0.7, 0.55]) {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (blob && blob.size <= 5 * 1024 * 1024) return blob;     // the bucket's limit
+  }
+  throw new Error("Couldn't make that picture small enough to upload.");
+}
+
+// Thumbnail + "Upload photo" / "Remove photo" for the open shot (owner only).
+function photoControls(id) {
+  const box = el("div", "photo-controls");
+  box.id = "photo-controls";
+  const thumb = el("img", "thumb");
+  thumb.id = "photo-thumb";
+  thumb.alt = "Photo for this shot";
+  thumb.src = photoUrl(id);
+
+  const picker = el("input");
+  picker.type = "file";
+  picker.accept = "image/*";
+  picker.hidden = true;
+  picker.id = "photo-picker";
+  const upload = el("button", "link", photos.has(id) ? "Replace photo" : "Upload photo");
+  upload.id = "photo-upload";
+  upload.type = "button";
+  upload.addEventListener("click", () => picker.click());
+  picker.addEventListener("change", () => {
+    const file = picker.files && picker.files[0];
+    picker.value = "";
+    if (file) uploadPhoto(id, file);
+  });
+
+  const remove = el("button", "link", "Remove photo");
+  remove.id = "photo-remove";
+  remove.type = "button";
+  remove.hidden = !photos.has(id);
+  remove.addEventListener("click", () => removePhoto(id));
+
+  const status = el("span", "small muted");
+  status.id = "photo-status";
+  status.setAttribute("role", "status");
+  box.append(thumb, upload, remove, picker, status);
+  return box;
+}
+
+const setPhotoStatus = (text) => { if ($("photo-status")) $("photo-status").textContent = text; };
+function setPhotoBusy(busy) {
+  for (const b of [$("photo-upload"), $("photo-remove")]) if (b) b.disabled = busy;
+}
+
+// A photo request failed. If the sign-in ran out, sign out like saveShot()
+// does; otherwise show what went wrong.
+function photoFailed(e, what) {
+  if (e.status === 401 || /jwt|expired/i.test(e.message) || !BrewAuth.isSignedIn()) {
+    const reason = "Session expired, sign in again.";
+    if (BrewAuth.isSignedIn()) BrewAuth.signOut(reason);
+    else onAuthChange(false, reason);
+    return;
+  }
+  const hint = /bucket/i.test(e.message) ? " (has database/photos.sql been run?)"
+             : /row-level security|policy/i.test(e.message) ? " (only the owner account can change photos)" : "";
+  setPhotoStatus(`Couldn't ${what} the photo: ${e.message}${hint}`);
+  setPhotoBusy(false);
+}
+
+async function uploadPhoto(id, file) {
+  if (!canEdit()) return;
+  setPhotoBusy(true);
+  setPhotoStatus("Preparing...");
+  try {
+    const blob = await preparePhoto(file);
+    setPhotoStatus("Uploading...");
+    const token = await BrewAuth.accessToken();
+    await storageApi(`object/${PHOTO_BUCKET}/${encodeURIComponent(String(id))}.jpg`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/jpeg", "x-upsert": "true", "cache-control": "3600" },
+      body: blob,
+    });
+    photos.set(id, `${SUPABASE_URL}/storage/v1/object/public/${PHOTO_BUCKET}/${id}.jpg?v=${Date.now()}`);
+    updatePhotoViews(id);
+    setPhotoStatus("Photo uploaded.");
+    setPhotoBusy(false);
+  } catch (e) {
+    photoFailed(e, "upload");
+  }
+}
+
+async function removePhoto(id) {
+  if (!canEdit() || !photos.has(id)) return;
+  if (!confirm("Remove your photo from this shot? The card goes back to a stock coffee photo.")) return;
+  setPhotoBusy(true);
+  setPhotoStatus("Removing...");
+  try {
+    const token = await BrewAuth.accessToken();
+    await storageApi(`object/${PHOTO_BUCKET}/${encodeURIComponent(String(id))}.jpg`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    photos.delete(id);
+    updatePhotoViews(id);
+    setPhotoStatus("Photo removed.");
+    setPhotoBusy(false);
+  } catch (e) {
+    photoFailed(e, "remove");
+  }
 }
 
 // A label wrapped around its input: <label><span>Bean</span><input></label>
@@ -1089,17 +1301,6 @@ function showEditForm() {
 
   const form = el("form", "edit-form");
   form.id = "edit-form";
-  // The drink field only appears once the "drink" column exists in the
-  // database (database/lockdown.sql adds it).
-  const hasDrink = "drink" in shot;
-  const drink = input("f-drink", "text", { maxlength: "50", list: "drink-options" });
-  const drinkOptions = el("datalist");
-  drinkOptions.id = "drink-options";
-  for (const d of ["Espresso", "Latte", "Cappuccino", "Flat white", "Cortado", "Americano", "Macchiato", "Mocha"]) {
-    const o = el("option");
-    o.value = d;
-    drinkOptions.append(o);
-  }
   const bean = input("f-bean", "text", { maxlength: "200" });
   const date = input("f-date", "date");
   const grind = input("f-grind", "number", { step: "0.1", min: "0", max: "1000" });
@@ -1113,7 +1314,6 @@ function showEditForm() {
   }
   const notes = input("f-notes", "textarea", { rows: "3", maxlength: "2000" });
   // .value, not innerHTML: whatever is in the database stays plain text.
-  drink.value = shot.drink ?? "";
   bean.value = shot.bean ?? "";
   date.value = shot.date ?? "";
   grind.value = shot.grind ?? "";
@@ -1129,13 +1329,12 @@ function showEditForm() {
   cancel.addEventListener("click", () => { renderEditControls(); $("d-edit")?.focus(); });
   actions.append(save, cancel);
 
-  if (hasDrink) form.append(field("Drink", drink), drinkOptions);
   form.append(field("Bean", bean), field("Roast date", date), field("Grind", grind),
               field("Rating", rating), field("Notes", notes, true), actions);
   form.addEventListener("submit", saveShot);
   $("d-view").hidden = true;
   $("d-view").after(form);
-  (hasDrink ? drink : bean).focus();
+  bean.focus();
 }
 
 async function saveShot(event) {
@@ -1152,7 +1351,6 @@ async function saveShot(event) {
     rating: $("f-rating").value === "" ? null : Number($("f-rating").value),
     notes: orNull($("f-notes").value),
   };
-  if ($("f-drink")) changes.drink = orNull($("f-drink").value);
 
   $("save").disabled = true;
   try {
@@ -1161,7 +1359,6 @@ async function saveShot(event) {
     const shot = allShots.find((s) => s.id === id);
     Object.assign(shot, changes, saved && typeof saved === "object" ? {
       bean: saved.bean, date: saved.date, grind: saved.grind, rating: saved.rating, notes: saved.notes,
-      ...("drink" in saved ? { drink: saved.drink } : {}),
     } : {});
     rebuildDayIndex();
     renderAll();
@@ -1291,4 +1488,5 @@ if (typeof Chart === "undefined") {
   showError("Chart.js didn't load from cdn.jsdelivr.net. Check your internet connection and reload.");
 } else {
   loadShots().then(startPolling);
+  loadPhotos();
 }

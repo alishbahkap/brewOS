@@ -17,7 +17,6 @@ create table public.shots (
     date        date,                                 -- roast date of the beans
     notes       text,
     grind       real,                                 -- grinder setting
-    drink       text,                                 -- "Latte", "Cappuccino"... (added by lockdown.sql)
     constraint rating_range check (rating between 1 and 5)
 );
 
@@ -34,5 +33,5 @@ create table public.readings (
 
 -- Access rules are in lockdown.sql (with roles.sql): everyone can read,
 -- only the board's device user can insert, only the owner can edit
--- drink/bean/date/grind/rating/notes, nobody can delete. lockdown.sql also adds
+-- bean/date/grind/rating/notes, nobody can delete. lockdown.sql also adds
 -- CHECK constraints on text lengths and value ranges.

@@ -14,12 +14,11 @@ The ESP32 and the web dashboard both talk to it through Supabase's REST API
 |--------------|---------------|---------|
 | `id`         | bigint        | Shot number, assigned automatically. |
 | `created_at` | timestamptz   | When the shot was uploaded (defaults to `now()`). |
-| `bean`       | text          | Coffee bean name. The firmware writes `SIMULATED` while sensors are fake. |
+| `bean`       | text          | Coffee bean name. The firmware writes `SIMULATED` while sensors are fake. It's the title line on the dashboard's cards; **to do:** later this should be the drink name (Latte, Cappuccino...) instead of `SIMULATED`. |
 | `rating`     | bigint        | Your rating, 1 (worst) to 5 (best). The `rating_range` check rejects anything else. Empty until you rate it. |
 | `date`       | date          | Roast date of the beans. |
 | `notes`      | text          | Free-text tasting notes. The firmware writes `simulated`. |
 | `grind`      | real          | Grinder setting. |
-| `drink`      | text          | What you made: Latte, Cappuccino... Shown as the card title (shots without one show the bean). Added by `lockdown.sql`. |
 
 The firmware only fills in `bean` and `notes`; you fill in the rest later in
 the dashboard.
@@ -50,7 +49,7 @@ protects the data is the set of rules in [`lockdown.sql`](lockdown.sql):
 |-----|------------------|---------|
 | Anyone (website visitors) | publishable key only (`anon`) | **Read** shots and readings. Nothing else. |
 | The ESP32 board | signs in as the **device user** (role `device`) | **Add** shots (only `bean`, `notes`) and readings (only for a shot from the last 15 minutes). No edits, no deletes. |
-| You | sign in on the dashboard as the **owner** (role `owner`) | **Edit** `drink`, `bean`, `date`, `grind`, `rating`, `notes` on shots. No deletes. |
+| You | sign in on the dashboard as the **owner** (role `owner`) | **Edit** `bean`, `date`, `grind`, `rating`, `notes` on shots. No deletes. |
 
 The role is a label (`brewos_role`) in each user's `app_metadata`, set by
 [`roles.sql`](roles.sql). Users can't change their own `app_metadata`, so
@@ -94,7 +93,10 @@ Do all of this **before** the site is put online (see `HOSTING.md`).
 
    From this moment the **old firmware can't upload** (it only has the
    public key). That's expected until step 5.
-5. **Give the board its login.** Add two lines to
+5. **(Optional) Photos.** To upload your own photos for the cards, run
+   [`photos.sql`](photos.sql) the same way. It creates a Storage bucket
+   `shot-photos` that anyone can view and only the owner can change.
+6. **Give the board its login.** Add two lines to
    `firmware/brewos/main/secrets.h` (see `secrets.example.h`):
    ```c
    #define DEVICE_EMAIL     "the board's email"
@@ -103,7 +105,7 @@ Do all of this **before** the site is put online (see `HOSTING.md`).
    Then build and flash the firmware. Press BOOT and watch the serial log:
    `sign in as device user -> HTTP 200`, then `POST shots -> HTTP 201` and
    `POST readings ... -> HTTP 201`.
-6. **Check the site.** Open the dashboard: shots load, there's no "Edit
+7. **Check the site.** Open the dashboard: shots load, there's no "Edit
    details" button. Sign in with "Owner sign in" (footer), open a shot, edit
    it, sign out.
 

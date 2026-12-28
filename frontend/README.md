@@ -2,14 +2,16 @@
 
 A static web page (no build tools) with:
 
-- your 5 most recent shots as landscape cards, three at a time (drink,
-  date and time on the left, a photo on the right, rating and notes at the
-  bottom); empty cards fill the row if there are fewer than three,
+- your 5 most recent shots as cards, three at a time (date, time and title
+  on the left, a photo on the right, rating and notes at the bottom); empty
+  cards fill the row if there are fewer than three. The title is the `bean`
+  field, which says `SIMULATED` for now. **To do:** later it should show the
+  drink name (Latte, Cappuccino...) instead,
 - a week view (one tile per day; click a day to open its latest pour),
 - a full-screen shot view with pressure, temperature, weight and flow charts,
   and buttons to switch between pours of the same day,
 - **live updates**: new shots from the board slide in by themselves,
-- **owner-only editing**: visitors can only look; you sign in to edit drink, bean,
+- **owner-only editing**: visitors can only look; you sign in to edit bean,
   roast date, grind, rating and notes.
 
 The card photos are CC0 images from Wikimedia Commons (see
@@ -63,8 +65,22 @@ not in the page at all until you sign in.
 
 Edits send your own sign-in token (`Authorization: Bearer ...`) as well as
 the publishable key (`apikey`). The database only accepts edits that carry
-the owner's token, and only to those six columns. If your sign-in has run
+the owner's token, and only to those five columns. If your sign-in has run
 out, the page signs you out and says "Session expired, sign in again".
+
+## Your own photos
+
+Each card shows a stock coffee photo until you give the shot your own.
+Signed in as the owner, open a shot and use **Upload photo** (under Edit
+details). Pick any picture; on a phone you can take one with the camera.
+
+- The page shrinks it to at most 1600 px and re-saves it as JPEG before
+  uploading. That keeps uploads small and also removes hidden data such as
+  the GPS location phones put in photos.
+- It's stored in Supabase Storage (bucket `shot-photos`, as `<shot id>.jpg`).
+  Anyone can see it; only you can replace or remove it.
+- **Replace photo** swaps it, **Remove photo** goes back to the stock photo.
+- Needs `database/photos.sql` to have been run once.
 
 ## Demo mode (no database needed)
 

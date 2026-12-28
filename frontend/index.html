@@ -9,7 +9,7 @@
        Note: frame-ancestors (stop other sites showing this page in a frame)
        can't be set from a <meta> tag, only as an HTTP header, which GitHub
        Pages doesn't let us set. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data:; connect-src https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data: https://*.supabase.co; connect-src https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Don't tell other sites which page a visitor came from. -->
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -114,7 +114,6 @@
           <!-- Read-only view -->
           <div id="d-view">
             <dl class="facts">
-              <dt>Bean</dt><dd id="d-bean-fact"></dd>
               <dt>Roast date</dt><dd id="d-roast"></dd>
               <dt>Grind</dt><dd id="d-grind"></dd>
               <dt>Rating</dt><dd id="d-rating-text"></dd>
