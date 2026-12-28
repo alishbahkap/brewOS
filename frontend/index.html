@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/300.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/400.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/500.css">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
   <div class="page">
@@ -101,11 +101,18 @@
 
       <div class="detail-grid">
         <div class="detail-info">
-          <p id="d-logged" class="label"></p>
-          <h2 id="d-date" class="display huge"></h2>
-          <p id="d-bean" class="sub"></p>
-          <!-- Only shown when that day has more than one pour: one button per
-               pour, labelled with the time it was logged; click to switch. -->
+          <div class="detail-head">
+            <div>
+              <p id="d-logged" class="label"></p>
+              <h2 id="d-date" class="display huge"></h2>
+              <p id="d-bean" class="sub"></p>
+            </div>
+            <!-- The shot's photo (the same one as on its card). -->
+            <img id="d-photo" class="detail-photo" alt="">
+          </div>
+          <!-- Only when the shot was opened from the week view and that day has
+               more than one pour: one button per pour, labelled with the time
+               it was logged; click to switch. -->
           <div id="d-pours-box" class="pours-box" hidden>
             <p id="d-pours-label" class="label"></p>
             <div id="d-pours" class="pills"></div>
@@ -155,9 +162,9 @@
   <!-- config.js is gitignored; copy config.example.js to create it. -->
   <script src="config.js"></script>
   <!-- Fake data for ?demo (only used when the URL has ?demo). -->
-  <script src="demo.js?v=10"></script>
+  <script src="demo.js?v=11"></script>
   <!-- Owner sign-in (Supabase Auth). -->
-  <script src="auth.js?v=10"></script>
-  <script src="app.js?v=10"></script>
+  <script src="auth.js?v=11"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

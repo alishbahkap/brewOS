@@ -258,6 +258,14 @@ svg.trace { width: 100%; height: 100%; display: block; }
 }
 .detail-info { padding-top: 24px; }
 .detail-info hr { margin: 28px 0 26px; }
+/* Date + title on the left, the shot's photo on the right. */
+.detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.detail-head .display.huge { font-size: 84px; }
+.detail-photo {
+  flex: 0 0 auto; width: 112px; height: 112px; margin-top: 4px;
+  border-radius: 16px; object-fit: cover; background: #3a2a1e;
+  box-shadow: 0 10px 24px rgba(30, 20, 10, 0.16);
+}
 
 .facts { display: grid; grid-template-columns: 130px 1fr; gap: 16px 14px; margin: 0; }
 .facts dt { font: 500 12px/1.9 var(--text); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
@@ -383,6 +391,8 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
 
   .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 30px; margin-top: 16px; }
   .detail-info { padding-top: 0; }
+  .detail-head .display.huge { font-size: 64px; }
+  .detail-photo { width: 88px; height: 88px; }
   .facts { grid-template-columns: 110px 1fr; }
   .trace-card { padding: 22px 14px 14px; }
 }

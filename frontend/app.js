@@ -610,6 +610,7 @@ function makeCard(shot) {
   const card = el("button", "card");
   card.type = "button";
   card.dataset.id = shot.id;   // lets other code find this shot's card
+  // A card opens just its own shot (no switching to other pours that day).
   card.addEventListener("click", () => openDetail(shot.id, card));
 
   const body = el("div", "card-body");
@@ -817,7 +818,7 @@ function makeDayTile(d) {
     tile.dataset.id = latest.id;   // lets closeDetail() find it again after a redraw
     tile.setAttribute("aria-label", `${weekday(d)} ${dayMonth(d)}, ${shotTitle(latest)}: ${pours.length} pour${pours.length > 1 ? "s" : ""}. Open the latest.`);
     // Open the day's latest pour; the detail view lets you switch to the others.
-    tile.addEventListener("click", () => openDetail(latest.id, tile));
+    tile.addEventListener("click", () => openDetail(latest.id, tile, { dayPours: true }));
   } else {
     mini.style.background = "none";
     bottom.append(el("span", null, "No log"));
@@ -841,10 +842,14 @@ function replaceDayTile(key) {
 // 3. Detail overlay
 // ---------------------------------------------------------------------------
 
-function openDetail(id, fromElement) {
+// dayPours: show buttons for the other pours of the same day (only when
+// opened from the week view).
+let detailDayPours = false;
+function openDetail(id, fromElement, { dayPours = false } = {}) {
   const shot = allShots.find((s) => s.id === id);
   if (!shot) return;
   detailId = id;
+  detailDayPours = dayPours;
   lastFocus = fromElement || document.activeElement;
 
   $("detail").hidden = false;
@@ -916,20 +921,21 @@ function closeDetail() {
 // long it took: that's the "seconds" number below).
 function renderDayPours(shot) {
   const pours = shotsOnDay(ymd(shot.created_at));
-  $("d-pours-box").hidden = pours.length < 2;
+  $("d-pours-box").hidden = !detailDayPours || pours.length < 2;
   $("d-pours-label").textContent = `${pours.length} pours on ${dayMonth(shot.created_at)} · logged at`;
   $("d-pours").replaceChildren(...pours.map((p) => {
     const pill = el("button", "pill", hhmm(p.created_at));
     pill.type = "button";
     pill.setAttribute("aria-pressed", String(p.id === shot.id));
     pill.setAttribute("aria-label", `Pour logged at ${hhmm(p.created_at)}`);
-    pill.addEventListener("click", () => { if (p.id !== detailId) openDetail(p.id, lastFocus); });
+    pill.addEventListener("click", () => { if (p.id !== detailId) openDetail(p.id, lastFocus, { dayPours: true }); });
     return pill;
   }));
 }
 
 function fillDetailInfo(shot) {
   $("d-logged").textContent = `Logged ${weekday(shot.created_at)} at ${hhmm(shot.created_at)}`;
+  $("d-photo").src = photoUrl(shot.id);
   $("d-date").textContent = dayMonth(shot.created_at);
   $("d-bean").textContent = shotTitle(shot);
   $("d-roast").textContent = shot.date ? dayMonthYear(parseYmd(shot.date)) : "Not set";
@@ -1187,6 +1193,7 @@ async function loadPhotos() {
 function updatePhotoViews(id) {
   const img = $("stack").querySelector(`.card[data-id="${id}"] .photo img`);
   if (img) img.src = photoUrl(id);
+  if (detailId === id) $("d-photo").src = photoUrl(id);
   if (detailId === id && $("photo-thumb")) {
     $("photo-thumb").src = photoUrl(id);
     $("photo-remove").hidden = !photos.has(id);
