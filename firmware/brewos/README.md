@@ -12,14 +12,17 @@ Sensors are **simulated** for now (see `main/config.h` and `main/sensors.c`).
 | `main/brewos_main.c`     | Startup, shot recording, BOOT button                       |
 | `main/wifi.c`            | WiFi station: connect, retry forever on disconnect         |
 | `main/sensors.c`         | `read_temp_c()`, `read_pressure_bar()`, `read_weight_g()`  |
-| `main/supabase.c`        | HTTPS POSTs to `/rest/v1/shots` and `/rest/v1/readings`    |
+| `main/supabase.c`        | Signs in as the device user, then HTTPS POSTs to `/rest/v1/shots` and `/rest/v1/readings` |
 | `main/config.h`          | Simulation flags, timing, button pin (no secrets)          |
 | `main/secrets.example.h` | Template for `main/secrets.h` (gitignored)                 |
 
 ## Setup
 
 1. Copy `main/secrets.example.h` to `main/secrets.h` and fill in WiFi name,
-   WiFi password, Supabase URL and the **publishable** key.
+   WiFi password, Supabase URL, the **publishable** key, and the board's own
+   Supabase login (`DEVICE_EMAIL`, `DEVICE_PASSWORD`; see
+   `database/README.md`). The publishable key alone can't add rows: the
+   board signs in first and sends its token as `Authorization: Bearer`.
    Never use a `sb_secret_` key on the device.
 2. In PowerShell:
 

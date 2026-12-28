@@ -2,6 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Content Security Policy: the browser only loads code, styles, fonts and
+       images from this site and cdn.jsdelivr.net, and only talks to Supabase.
+       If anyone ever got HTML into the page, it still couldn't run scripts
+       from elsewhere or send data anywhere else.
+       Note: frame-ancestors (stop other sites showing this page in a frame)
+       can't be set from a <meta> tag, only as an HTTP header, which GitHub
+       Pages doesn't let us set. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data: https://*.supabase.co; connect-src https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <!-- Don't tell other sites which page a visitor came from. -->
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>brewOS - shot log</title>
   <link rel="icon" href="data:,">  <!-- no favicon file; stops a 404 in the console -->
@@ -10,7 +20,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/300.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/400.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/500.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
   <div class="page">
@@ -19,21 +29,22 @@
     <!-- Problems loading data (missing config, network, permissions) show here. -->
     <div id="error" class="banner" role="alert" hidden></div>
 
-    <!-- ============ 1. HERO: most recent shots as a card stack ============ -->
+    <!-- ============ 1. HERO: most recent shots in a swipeable carousel ============ -->
     <section class="hero" aria-labelledby="hero-date">
-      <div class="hero-text">
-        <p class="label">Last logged</p>
-        <h1 id="hero-date" class="display">&nbsp;</h1>
-        <p id="hero-bean" class="sub"></p>
-        <hr>
-        <p id="hero-hint" class="small muted">Swipe through your recent pours</p>
-        <div class="pager">
-          <button id="hero-prev" class="round light" type="button" aria-label="Newer pour">&larr;</button>
-          <button id="hero-next" class="round dark" type="button" aria-label="Older pour">&rarr;</button>
-          <span id="hero-count" class="label"></span>
-        </div>
+      <p class="label">Last logged</p>
+      <h1 id="hero-date" class="display">&nbsp;</h1>
+      <p id="hero-bean" class="sub"></p>
+
+      <!-- Two cards at a time; swipe (or drag, or use the arrows) to see more.
+           The edges fade where there are more cards to scroll to. -->
+      <div id="carousel" class="carousel" aria-label="Recent pours">
+        <div id="stack" class="track"></div>
       </div>
-      <div id="stack" class="stack" aria-label="Recent pours"></div>
+      <div class="pager hero-pager">
+        <button id="hero-prev" class="round light" type="button" aria-label="Newer pours">&larr;</button>
+        <button id="hero-next" class="round dark" type="button" aria-label="Older pours">&rarr;</button>
+        <span id="hero-count" class="label"></span>
+      </div>
     </section>
 
     <!-- ============ 2. WEEK VIEW ============ -->
@@ -52,7 +63,32 @@
       <div id="days" class="days"></div>
       <p id="week-empty" class="empty" hidden></p>
     </section>
+
+    <footer class="site-footer">
+      <!-- "Live" while new shots are being checked for, "Offline" when that keeps failing. -->
+      <span id="live" class="live"><span class="live-dot" aria-hidden="true"></span><span id="live-text">Live</span></span>
+      <!-- "Owner sign in", or "Signed in · Sign out" (filled in by app.js; empty in demo mode). -->
+      <span id="auth" class="footer-auth"></span>
+    </footer>
   </div>
+
+  <!-- "New shot" message; screen readers announce it politely. -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Owner sign-in. method="dialog" means that even if the script failed,
+       submitting could never send the password anywhere. -->
+  <dialog id="signin" class="signin" aria-labelledby="signin-title">
+    <form id="signin-form" method="dialog">
+      <h2 id="signin-title" class="display">Owner sign in</h2>
+      <label><span class="label">Email</span><input id="signin-email" type="email" autocomplete="username" required></label>
+      <label><span class="label">Password</span><input id="signin-password" type="password" autocomplete="current-password" required></label>
+      <p id="signin-error" class="signin-error" role="alert"></p>
+      <div class="form-actions">
+        <button id="signin-submit" class="solid" type="submit">Sign in</button>
+        <button id="signin-cancel" class="link" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- ============ 4. SHOT DETAIL (full-screen overlay) ============ -->
   <div id="detail" class="detail" role="dialog" aria-modal="true" aria-labelledby="d-date" hidden>
@@ -64,11 +100,22 @@
 
       <div class="detail-grid">
         <div class="detail-info">
-          <p id="d-logged" class="label"></p>
-          <h2 id="d-date" class="display huge"></h2>
-          <p id="d-bean" class="sub"></p>
-          <!-- Only shown when that day has more than one pour: switch between them. -->
-          <div id="d-pours" class="pills" hidden></div>
+          <div class="detail-head">
+            <div>
+              <p id="d-logged" class="label"></p>
+              <h2 id="d-date" class="display huge"></h2>
+              <p id="d-bean" class="sub"></p>
+            </div>
+            <!-- The shot's photo (the same one as on its card). -->
+            <img id="d-photo" class="detail-photo" alt="">
+          </div>
+          <!-- Only when the shot was opened from the week view and that day has
+               more than one pour: one button per pour, labelled with the time
+               it was logged; click to switch. -->
+          <div id="d-pours-box" class="pours-box" hidden>
+            <p id="d-pours-label" class="label"></p>
+            <div id="d-pours" class="pills"></div>
+          </div>
           <hr>
 
           <!-- Read-only view -->
@@ -81,31 +128,9 @@
               <dt>Notes</dt><dd id="d-notes"></dd>
             </dl>
             <div id="d-stats" class="stats grid"></div>
-            <button id="d-edit" class="link" type="button">Edit details</button>
-            <span id="save-status" class="small muted" role="status"></span>
+            <!-- The edit button and form are added by app.js only
+                 when the owner is signed in. Visitors never get them. -->
           </div>
-
-          <!-- Edit form (PATCH /rest/v1/shots?id=eq.<id>) -->
-          <form id="edit-form" class="edit-form" hidden>
-            <label><span class="label">Bean</span><input id="f-bean" type="text" maxlength="200"></label>
-            <label><span class="label">Roast date</span><input id="f-date" type="date"></label>
-            <label><span class="label">Grind</span><input id="f-grind" type="number" step="0.1"></label>
-            <label><span class="label">Rating</span>
-              <select id="f-rating">
-                <option value="">Not rated</option>
-                <option value="5">5 - excellent</option>
-                <option value="4">4 - good</option>
-                <option value="3">3 - okay</option>
-                <option value="2">2 - poor</option>
-                <option value="1">1 - bad</option>
-              </select>
-            </label>
-            <label class="wide"><span class="label">Notes</span><textarea id="f-notes" rows="3"></textarea></label>
-            <div class="form-actions wide">
-              <button id="save" class="solid" type="submit">Save</button>
-              <button id="cancel" class="link" type="button">Cancel</button>
-            </div>
-          </form>
         </div>
 
         <!-- Dark card with one small chart per sensor -->
@@ -128,9 +153,17 @@
   </div>
 
   <!-- Chart.js from a CDN: no build tools needed. -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <!-- integrity = fingerprint of this exact file: if the CDN ever served a
+       changed copy, the browser would refuse to run it. -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"
+          integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC"
+          crossorigin="anonymous"></script>
   <!-- config.js is gitignored; copy config.example.js to create it. -->
   <script src="config.js"></script>
-  <script src="app.js"></script>
+  <!-- Fake data for ?demo (only used when the URL has ?demo). -->
+  <script src="demo.js?v=12"></script>
+  <!-- Owner sign-in (Supabase Auth). -->
+  <script src="auth.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>
