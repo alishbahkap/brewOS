@@ -56,11 +56,28 @@
     <footer class="site-footer">
       <!-- "Live" while new shots are being checked for, "Offline" when that keeps failing. -->
       <span id="live" class="live"><span class="live-dot" aria-hidden="true"></span><span id="live-text">Live</span></span>
+      <!-- "Owner sign in", or "Signed in · Sign out" (filled in by app.js; empty in demo mode). -->
+      <span id="auth" class="footer-auth"></span>
     </footer>
   </div>
 
   <!-- "New shot" message; screen readers announce it politely. -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Owner sign-in. method="dialog" means that even if the script failed,
+       submitting could never send the password anywhere. -->
+  <dialog id="signin" class="signin" aria-labelledby="signin-title">
+    <form id="signin-form" method="dialog">
+      <h2 id="signin-title" class="display">Owner sign in</h2>
+      <label><span class="label">Email</span><input id="signin-email" type="email" autocomplete="username" required></label>
+      <label><span class="label">Password</span><input id="signin-password" type="password" autocomplete="current-password" required></label>
+      <p id="signin-error" class="signin-error" role="alert"></p>
+      <div class="form-actions">
+        <button id="signin-submit" class="solid" type="submit">Sign in</button>
+        <button id="signin-cancel" class="link" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- ============ 4. SHOT DETAIL (full-screen overlay) ============ -->
   <div id="detail" class="detail" role="dialog" aria-modal="true" aria-labelledby="d-date" hidden>
@@ -89,31 +106,9 @@
               <dt>Notes</dt><dd id="d-notes"></dd>
             </dl>
             <div id="d-stats" class="stats grid"></div>
-            <button id="d-edit" class="link" type="button">Edit details</button>
-            <span id="save-status" class="small muted" role="status"></span>
+            <!-- The edit button and form are added by app.js only
+                 when the owner is signed in. Visitors never get them. -->
           </div>
-
-          <!-- Edit form (PATCH /rest/v1/shots?id=eq.<id>) -->
-          <form id="edit-form" class="edit-form" hidden>
-            <label><span class="label">Bean</span><input id="f-bean" type="text" maxlength="200"></label>
-            <label><span class="label">Roast date</span><input id="f-date" type="date"></label>
-            <label><span class="label">Grind</span><input id="f-grind" type="number" step="0.1"></label>
-            <label><span class="label">Rating</span>
-              <select id="f-rating">
-                <option value="">Not rated</option>
-                <option value="5">5 - excellent</option>
-                <option value="4">4 - good</option>
-                <option value="3">3 - okay</option>
-                <option value="2">2 - poor</option>
-                <option value="1">1 - bad</option>
-              </select>
-            </label>
-            <label class="wide"><span class="label">Notes</span><textarea id="f-notes" rows="3"></textarea></label>
-            <div class="form-actions wide">
-              <button id="save" class="solid" type="submit">Save</button>
-              <button id="cancel" class="link" type="button">Cancel</button>
-            </div>
-          </form>
         </div>
 
         <!-- Dark card with one small chart per sensor -->
@@ -141,6 +136,8 @@
   <script src="config.js"></script>
   <!-- Fake data for ?demo (only used when the URL has ?demo). -->
   <script src="demo.js"></script>
+  <!-- Owner sign-in (Supabase Auth). -->
+  <script src="auth.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -5,7 +5,9 @@ A static web page (no build tools) with:
 - a swipeable stack of photo cards for your 5 most recent shots,
 - a week view (one tile per day; click a day to open its latest pour),
 - a full-screen shot view with pressure, temperature, weight and flow charts,
-  buttons to switch between pours of the same day, and an edit form for bean,
+  and buttons to switch between pours of the same day,
+- **live updates**: new shots from the board slide in by themselves,
+- **owner-only editing**: visitors can only look; you sign in to edit bean,
   roast date, grind, rating and notes.
 
 The card photos are CC0 images from Wikimedia Commons (see
@@ -14,7 +16,7 @@ The card photos are CC0 images from Wikimedia Commons (see
 Flow (g/s) isn't stored in the database: the page works it out from how fast
 the weight rises.
 
-## Run it
+## Run it on your computer
 
 1. Copy `config.example.js` to `config.js` and fill in your Supabase URL and
    **publishable** key (`sb_publishable_...`). `config.js` is gitignored.
@@ -28,14 +30,57 @@ the weight rises.
 
 3. Open http://localhost:8000
 
+To put it online, see [`../HOSTING.md`](../HOSTING.md).
+
+## Live updates
+
+Every 10 seconds the page asks Supabase for shots newer than the newest one
+it has. A new shot slides in as the front card, the week view updates and a
+"New shot" message pops up. If the shot's full view is open, it stays open
+and only the message appears.
+
+- A brand-new shot shows **Recording...** until the board has finished
+  uploading its readings (the count stops growing for two checks in a row),
+  then the trace appears.
+- Checking pauses while the tab is hidden and catches up when you come back.
+- The footer says **Live**, or **Offline** (grey) after 3 failed checks in a
+  row; it then checks every 30 s and goes back to Live by itself.
+
+## Owner sign in
+
+The site is read-only for everyone. The "Edit details" button and form are
+not in the page at all until you sign in.
+
+1. Click **Owner sign in** in the footer and enter the email and password of
+   the user you created in Supabase (see `database/README.md`).
+2. Open a shot: **Edit details** is now there.
+3. **Sign out** in the footer when you're done. Closing the tab also signs
+   you out: the sign-in is kept in `sessionStorage`, which is per tab.
+
+Edits send your own sign-in token (`Authorization: Bearer ...`) as well as
+the publishable key (`apikey`). The database only accepts edits that carry
+a signed-in token, and only to those five columns. If your sign-in has run
+out, the page signs you out and says "Session expired, sign in again".
+
+## Demo mode (no database needed)
+
+- `index.html?demo` shows 12 made-up shots.
+- `index.html?demo&live` also adds a new fake shot every 15 seconds, so you
+  can watch the live updates and the Recording state.
+
+Demo mode never talks to Supabase, has no sign-in and can't be edited.
+
 ## Files
 
-| File             | Purpose                                             |
-|------------------|-----------------------------------------------------|
-| `index.html`     | Page layout                                         |
-| `style.css`      | Dark coffee theme, responsive layout                |
-| `app.js`         | Loads data from Supabase, draws charts, saves edits |
-| `config.example.js` | Template for `config.js`                         |
+| File                | Purpose                                                   |
+|---------------------|-----------------------------------------------------------|
+| `index.html`        | Page layout                                               |
+| `style.css`         | Near-white theme with dark trace cards, responsive layout |
+| `app.js`            | Loads data, live updates, charts, owner editing           |
+| `auth.js`           | Owner sign in / sign out (Supabase Auth)                  |
+| `demo.js`           | Fake data for `?demo`                                     |
+| `config.example.js` | Template for `config.js`                                  |
 
-Chart.js is loaded from cdn.jsdelivr.net. The page sends only the `apikey`
-header to Supabase.
+Chart.js and the fonts are loaded from cdn.jsdelivr.net. All links are
+relative, so the page also works from a subfolder (like GitHub Pages'
+`/brewOS/`).

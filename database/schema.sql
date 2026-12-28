@@ -31,7 +31,7 @@ create table public.readings (
     weight_g      double precision    -- espresso weight in the cup, grams
 );
 
--- Access for the publishable key (PostgREST "anon" role), granted in the
--- Supabase SQL editor so the device and dashboard can read and write:
---   grant select, insert, update on public.shots    to anon;
---   grant select, insert         on public.readings to anon;
+-- Access rules (who can read / insert / update) are in lockdown.sql:
+-- everyone can read, the board (anon) can insert, only the signed-in owner
+-- can edit bean/date/grind/rating/notes. Nobody can delete. lockdown.sql
+-- also adds CHECK constraints on text lengths and value ranges.

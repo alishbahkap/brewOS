@@ -294,6 +294,34 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
 .live[data-state="offline"] .live-dot { background: #a8a29b; }
 .live[data-state^="demo"] .live-dot { background: var(--pressure); }
 
+/* Owner sign in / Signed in · Sign out: small and quiet. */
+.footer-auth { display: inline-flex; align-items: center; gap: 6px; }
+.link.quiet {
+  color: var(--muted); border-bottom-color: currentColor; border-bottom-width: 1px;
+  font-size: 12px; cursor: pointer;
+}
+.link.quiet:hover, .link.quiet:focus-visible { color: var(--ink); }
+
+/* "Edit details" + "Saved." under a shot's facts (owner only). */
+.edit-controls { display: flex; align-items: baseline; gap: 16px; margin-top: 26px; }
+
+/* ---------- sign-in dialog ---------- */
+.signin {
+  border: 0; border-radius: 18px; padding: 30px 28px 26px;
+  width: min(380px, calc(100vw - 32px));
+  color: var(--ink); background: #fff;
+  box-shadow: 0 30px 70px rgba(30, 20, 10, 0.25);
+}
+.signin::backdrop { background: rgba(30, 26, 22, 0.45); }
+.signin form { display: grid; gap: 16px; }
+.signin h2 { margin: 0 0 4px; font-size: 30px; }
+.signin label { display: flex; flex-direction: column; gap: 6px; }
+.signin input {
+  font: inherit; font-size: 16px; color: var(--ink); background: #fff;
+  border: 1px solid #cfccc7; border-radius: 8px; padding: 9px 11px;
+}
+.signin-error { margin: 0; min-height: 1.4em; font-size: 14px; color: #b42318; }
+
 /* ---------- toast ("New shot") ---------- */
 .toast {
   position: fixed; left: 50%; bottom: 24px; z-index: 200;

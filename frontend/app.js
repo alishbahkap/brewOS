@@ -4,8 +4,10 @@
 //   GET   /rest/v1/shots?select=*                 list shots
 //   GET   /rest/v1/shots?created_at=gt.<time>     shots newer than <time> (live polling)
 //   GET   /rest/v1/readings?shot_id=eq.<id>       readings of one shot
-//   PATCH /rest/v1/shots?id=eq.<id>               edit a shot
-// Reads use only the publishable key, in the "apikey" header.
+//   PATCH /rest/v1/shots?id=eq.<id>               edit a shot (signed-in owner only)
+// Reads use only the publishable key, in the "apikey" header. Edits also send
+// the owner's own access token as "Authorization: Bearer ..." (see auth.js);
+// the publishable key is never sent as a Bearer token.
 //
 // Note on column names: the live "shots" table stores the roast date in a
 // column called "date" and also has a "grind" column.
@@ -18,9 +20,13 @@
 //   1. hero       - the 5 most recent shots as a swipeable stack of photo cards
 //   2. week view  - one tile per day; click a day to open its latest pour
 //   3. detail     - full-screen view of one shot: facts, numbers, charts
-//   footer        - "Live" indicator
+//   footer        - "Live" indicator, owner sign in / sign out
+//
+// The site is read-only for visitors: the edit button and form are only
+// created (not just un-hidden) once the owner has signed in.
 //
 // Demo mode: add ?demo to the URL (see demo.js). ?demo&live adds fake shots.
+// Demo mode is always read-only and has no sign-in.
 
 "use strict";
 
@@ -141,12 +147,22 @@ const source = DEMO ? BrewDemo.createSource({ live: DEMO_LIVE }) : {
   // server would read it as a space.
   shotsSince: (iso) => api(`shots?select=*&created_at=gt.${encodeURIComponent(iso)}&order=created_at.asc`),
   readings: (id) => api(`readings?shot_id=eq.${encodeURIComponent(id)}&select=t_ms,temp_c,pressure_bar,weight_g&order=t_ms.asc`),
-  updateShot: (id, changes) => api(`shots?id=eq.${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    headers: { Prefer: "return=minimal" },
-    body: JSON.stringify(changes),
-  }),
+  // Edit one shot as the signed-in owner. return=representation sends the
+  // changed row back, so we can tell if nothing was actually saved.
+  updateShot: async (id, changes) => {
+    const token = await BrewAuth.accessToken();
+    const rows = await api(`shots?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(changes),
+    });
+    if (!Array.isArray(rows) || rows.length !== 1) throw new Error("Nothing was saved: the database didn't accept the change.");
+    return rows[0];
+  },
 };
+
+// Can this visitor edit? Only the signed-in owner, never in demo mode.
+const canEdit = () => !DEMO && BrewAuth.isSignedIn();
 
 function showError(message) {
   $("error").textContent = message;
@@ -750,8 +766,7 @@ function openDetail(id, fromElement) {
   $("detail").hidden = false;
   document.body.classList.add("no-scroll");
   $("detail").scrollTop = 0;
-  showEditForm(false);
-  $("save-status").textContent = "";
+  renderEditControls();
   fillDetailInfo(shot);
   renderDayPours(shot);
   $("d-close").focus();
@@ -991,26 +1006,92 @@ function renderTable(readings) {
 }
 
 // ---------------------------------------------------------------------------
-// Edit form (inside the detail overlay)
+// Edit form (inside the detail overlay, signed-in owner only)
 // ---------------------------------------------------------------------------
 
-function showEditForm(show) {
-  $("d-view").hidden = show;
-  $("edit-form").hidden = !show;
-  if (show) {
-    const shot = allShots.find((s) => s.id === detailId);
-    $("f-bean").value = shot.bean ?? "";
-    $("f-date").value = shot.date ?? "";
-    $("f-grind").value = shot.grind ?? "";
-    $("f-rating").value = shot.rating ?? "";
-    $("f-notes").value = shot.notes ?? "";
-    $("f-bean").focus();
+// Put the "Edit details" button under the shot's facts if the owner is
+// signed in, or take the button and any open form away if not. Visitors
+// never have them in the page at all.
+function renderEditControls(statusText = "") {
+  $("edit-form")?.remove();
+  $("edit-controls")?.remove();
+  $("d-view").hidden = false;
+  if (!canEdit() || detailId == null) return;
+
+  const box = el("div", "edit-controls");
+  box.id = "edit-controls";
+  const button = el("button", "link", "Edit details");
+  button.id = "d-edit";
+  button.type = "button";
+  button.addEventListener("click", showEditForm);
+  const status = el("span", "small muted", statusText);
+  status.id = "save-status";
+  status.setAttribute("role", "status");
+  box.append(button, status);
+  $("d-view").append(box);
+}
+
+// A label wrapped around its input: <label><span>Bean</span><input></label>
+function field(labelText, input, wide) {
+  const label = el("label", wide ? "wide" : null);
+  label.append(el("span", "label", labelText), input);
+  return label;
+}
+function input(id, type, attrs = {}) {
+  const i = el(type === "textarea" ? "textarea" : "input");
+  i.id = id;
+  if (type !== "textarea") i.type = type;
+  for (const [k, v] of Object.entries(attrs)) i.setAttribute(k, v);
+  return i;
+}
+
+// Swap the facts for a form (PATCH /rest/v1/shots?id=eq.<id>).
+function showEditForm() {
+  const shot = allShots.find((s) => s.id === detailId);
+  if (!shot || !canEdit()) return;
+
+  const form = el("form", "edit-form");
+  form.id = "edit-form";
+  const bean = input("f-bean", "text", { maxlength: "200" });
+  const date = input("f-date", "date");
+  const grind = input("f-grind", "number", { step: "0.1", min: "0", max: "1000" });
+  const rating = el("select");
+  rating.id = "f-rating";
+  for (const [value, text] of [["", "Not rated"], ["5", "5 - excellent"], ["4", "4 - good"],
+                               ["3", "3 - okay"], ["2", "2 - poor"], ["1", "1 - bad"]]) {
+    const o = el("option", null, text);
+    o.value = value;
+    rating.append(o);
   }
+  const notes = input("f-notes", "textarea", { rows: "3", maxlength: "2000" });
+  // .value, not innerHTML: whatever is in the database stays plain text.
+  bean.value = shot.bean ?? "";
+  date.value = shot.date ?? "";
+  grind.value = shot.grind ?? "";
+  rating.value = shot.rating != null ? String(shot.rating) : "";
+  notes.value = shot.notes ?? "";
+
+  const actions = el("div", "form-actions wide");
+  const save = el("button", "solid", "Save");
+  save.id = "save";
+  save.type = "submit";
+  const cancel = el("button", "link", "Cancel");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => { renderEditControls(); $("d-edit")?.focus(); });
+  actions.append(save, cancel);
+
+  form.append(field("Bean", bean), field("Roast date", date), field("Grind", grind),
+              field("Rating", rating), field("Notes", notes, true), actions);
+  form.addEventListener("submit", saveShot);
+  $("d-view").hidden = true;
+  $("d-view").after(form);
+  bean.focus();
 }
 
 async function saveShot(event) {
   event.preventDefault();             // stop the browser reloading the page
-  if (detailId == null) return;
+  if (detailId == null || !canEdit()) return;
+  const id = detailId;
 
   // Empty fields are saved as null (= "unknown") rather than "".
   const orNull = (v) => (v.trim() === "" ? null : v.trim());
@@ -1024,20 +1105,95 @@ async function saveShot(event) {
 
   $("save").disabled = true;
   try {
-    await source.updateShot(detailId, changes);
+    const saved = await source.updateShot(id, changes);
     // Update our copy instead of reloading everything.
-    const shot = allShots.find((s) => s.id === detailId);
-    Object.assign(shot, changes);
-    fillDetailInfo(shot);
-    renderDayPours(shot);
+    const shot = allShots.find((s) => s.id === id);
+    Object.assign(shot, changes, saved && typeof saved === "object" ? {
+      bean: saved.bean, date: saved.date, grind: saved.grind, rating: saved.rating, notes: saved.notes,
+    } : {});
+    rebuildDayIndex();
     renderAll();
-    showEditForm(false);
-    $("save-status").textContent = "Saved.";
+    if (detailId === id) {
+      fillDetailInfo(shot);
+      renderDayPours(shot);
+      renderEditControls("Saved.");
+      $("d-edit")?.focus();
+    }
     clearError();
   } catch (e) {
-    showError(e.message);
-  } finally {
-    $("save").disabled = false;
+    if (e.status === 401 || e.status === 403 || !BrewAuth.isSignedIn()) {
+      // The sign-in is no longer accepted (or a refresh just failed): forget
+      // it and drop the edit UI.
+      const reason = "Session expired, sign in again.";
+      if (BrewAuth.isSignedIn()) BrewAuth.signOut(reason);   // tells onAuthChange
+      else onAuthChange(false, reason);
+    } else {
+      showError(e.message);
+      if ($("save")) $("save").disabled = false;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Owner sign in (footer link + dialog)
+// ---------------------------------------------------------------------------
+
+// Footer: "Owner sign in", or "Signed in · Sign out". Nothing in demo mode.
+function renderAuthFooter() {
+  const box = $("auth");
+  if (DEMO) { box.replaceChildren(); return; }
+  if (BrewAuth.isSignedIn()) {
+    const out = el("button", "link quiet", "Sign out");
+    out.type = "button";
+    out.addEventListener("click", () => BrewAuth.signOut());
+    box.replaceChildren(el("span", "muted", "Signed in"), " · ", out);
+  } else {
+    const link = el("button", "link quiet", "Owner sign in");
+    link.type = "button";
+    link.addEventListener("click", openSignIn);
+    box.replaceChildren(link);
+  }
+}
+
+function openSignIn() {
+  $("signin-error").textContent = "";
+  $("signin-password").value = "";
+  $("signin-submit").disabled = false;
+  $("signin").showModal();
+  $("signin-email").focus();
+}
+
+async function submitSignIn(event) {
+  event.preventDefault();             // keep the dialog open while we ask Supabase
+  const email = $("signin-email").value.trim();
+  const passwordBox = $("signin-password");
+  $("signin-error").textContent = "";
+  $("signin-submit").disabled = true;
+  try {
+    checkConfig();
+    // The password goes into this one request and nowhere else.
+    await BrewAuth.signIn(email, passwordBox.value);
+    passwordBox.value = "";
+    $("signin").close();
+    showToast("Signed in. You can now edit shots.");
+  } catch (e) {
+    passwordBox.value = "";
+    $("signin-error").textContent = e.message;
+    $("signin-submit").disabled = false;
+    passwordBox.focus();
+  }
+}
+
+// Signed in or out (also when a session runs out): update the footer and
+// add or remove the edit UI.
+function onAuthChange(signedIn, reason) {
+  renderAuthFooter();
+  if (detailId != null) renderEditControls();
+  if (!signedIn && reason === "Session expired, sign in again.") {
+    showToast(reason);
+    showError(reason);
+  } else if (!signedIn) {
+    showToast("Signed out.");
   }
 }
 
@@ -1062,13 +1218,20 @@ $("week-prev").addEventListener("click", () => { weekStart = addDays(weekStart, 
 $("week-next").addEventListener("click", () => { weekStart = addDays(weekStart, 7); renderWeek(); });
 
 $("d-close").addEventListener("click", closeDetail);
-$("d-edit").addEventListener("click", () => showEditForm(true));
-$("cancel").addEventListener("click", () => showEditForm(false));
-$("edit-form").addEventListener("submit", saveShot);
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && detailId != null) closeDetail();
+  // Escape inside the sign-in dialog closes only the dialog (the browser does that).
+  if (e.key === "Escape" && detailId != null && !$("signin").open) closeDetail();
 });
 
+$("signin-form").addEventListener("submit", submitSignIn);
+$("signin-cancel").addEventListener("click", () => { $("signin-password").value = ""; $("signin").close(); });
+$("signin").addEventListener("close", () => { $("signin-password").value = ""; });
+
+if (!DEMO) {
+  BrewAuth.onChange(onAuthChange);
+  BrewAuth.init();
+}
+renderAuthFooter();
 updateLiveIndicator();
 if (typeof Chart === "undefined") {
   showError("Chart.js didn't load from cdn.jsdelivr.net. Check your internet connection and reload.");
