@@ -69,7 +69,7 @@ const readingsInflight = new Map();  // shot id -> Promise (request under way)
 const pending = new Map();           // shot id -> { readings, count, same, polls }
 const arrivedLive = new Set();       // ids of shots that appeared while the page was open
 
-let heroIndex = 0;               // which recent shot is at the front of the stack
+let heroIndex = 0;               // first card in view in the carousel
 let weekStart = null;            // Date: Monday of the week shown in week view
 let detailId = null;             // shot open in the detail overlay (null = closed)
 let charts = [];                 // Chart.js instances in the detail overlay
@@ -559,10 +559,10 @@ function showToast(text) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Hero carousel: landscape cards, three visible at a time
+// 1. Hero carousel: landscape cards, two at a time, swipeable
 // ---------------------------------------------------------------------------
 
-const MIN_CARDS = 3;              // fill the row with empty cards up to this many
+const MIN_CARDS = 3;              // fill the row with empty cards up to this many (2 in view + 1 peeking)
 
 function recentShots() {
   return allShots.slice(0, HERO_COUNT);   // allShots is already newest first
@@ -574,19 +574,12 @@ function recentShots() {
 // edit form records it.
 const shotTitle = (shot) => shot.bean || "Unknown bean";
 
-// How many cards fit side by side right now (3, or fewer on small screens;
-// set by --per in style.css).
-function cardsPerView() {
-  const n = parseInt(getComputedStyle($("stack").parentElement).getPropertyValue("--per"), 10);
-  return Number.isFinite(n) && n > 0 ? n : MIN_CARDS;
-}
-
 function renderHero() {
   const recent = recentShots();
   const track = $("stack");
   track.replaceChildren(...recent.map(makeCard));
   padEmptyCards();
-  heroIndex = 0;
+  $("carousel").scrollTo({ left: 0, behavior: "instant" });
 
   if (recent.length === 0) {
     $("hero-date").textContent = "No shots yet";
@@ -653,69 +646,107 @@ function fillCardMeta(card, shot) {
   getReadings(shot).then(show).catch(() => {});
 }
 
-// Put new shots' cards at the front. The row slides right to make room;
-// cards past the 5th are removed, and an empty placeholder is dropped.
+// Put new shots' cards at the front (they fade in), drop cards past the
+// 5th and spare empty placeholders, and scroll back to the start so the
+// new card is in view.
 function addHeroCards(added) {
   const track = $("stack");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   for (const shot of added) {
     const card = makeCard(shot);
     card.classList.add("arriving");
     track.prepend(card);
     setTimeout(() => card.classList.remove("arriving"), 500);
   }
-  const real = [...track.querySelectorAll(".card:not(.empty-card):not(.leaving)")];
-  for (const old of real.slice(HERO_COUNT)) {
-    old.classList.add("leaving");
-    old.tabIndex = -1;
-    setTimeout(() => old.remove(), reduced ? 0 : 450);
-  }
+  const real = [...track.querySelectorAll(".card:not(.empty-card)")];
+  real.slice(HERO_COUNT).forEach((old) => old.remove());
   padEmptyCards();
-
-  // Jump the track so the old cards stay where they were, then slide it back
-  // to the start: the row glides right and the new card appears in front.
-  track.style.transition = "none";
-  track.style.setProperty("--i", heroIndex + added.length);
-  void track.offsetWidth;                  // apply that position before animating
-  track.style.transition = "";
-  heroIndex = 0;
+  // Wait two frames so the browser has finished re-snapping to the new
+  // layout, then glide back to the start.
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    $("carousel").scrollTo({ left: 0, behavior: reduced ? "instant" : "smooth" });
+  }));
   updateHero();
 }
 
-// Slide the track to heroIndex and update the text, counter and arrows.
+// Distance from one card to the next (card width + gap), in pixels.
+function cardStep() {
+  const cards = $("stack").children;
+  if (cards.length > 1) return cards[1].offsetLeft - cards[0].offsetLeft;
+  return cards.length ? cards[0].offsetWidth : 1;
+}
+
+// Update the heading, counter, arrows and edge fades from the scroll position.
 function updateHero() {
   const recent = recentShots();
-  const track = $("stack");
-  const cards = [...track.querySelectorAll(".card:not(.leaving)")];
-  const per = cardsPerView();
-  const maxIndex = Math.max(0, cards.length - per);
-  heroIndex = Math.min(Math.max(0, heroIndex), maxIndex);
-  track.style.setProperty("--i", heroIndex);
+  const box = $("carousel");
+  const step = cardStep() || 1;
+  const maxScroll = box.scrollWidth - box.clientWidth;
+  const atStart = box.scrollLeft <= 2;
+  const atEnd = box.scrollLeft >= maxScroll - 2;
+  heroIndex = Math.round(box.scrollLeft / step);
+  const fullyVisible = Math.max(1, Math.floor((box.clientWidth + 1) / step));
 
-  // Only the cards in view can be tabbed to or read out.
-  cards.forEach((card, i) => {
-    const visible = i >= heroIndex && i < heroIndex + per;
-    if (!card.classList.contains("empty-card")) {
-      card.tabIndex = visible ? 0 : -1;
-      card.setAttribute("aria-hidden", String(!visible));
-    }
-  });
+  box.classList.toggle("more-left", !atStart);
+  box.classList.toggle("more-right", !atEnd);
+  $("hero-prev").disabled = atStart;
+  $("hero-next").disabled = atEnd;
 
   if (recent.length) {
     const newest = recent[0];
     $("hero-date").textContent = `${dayMonth(newest.created_at)},`;
     $("hero-bean").textContent = shotTitle(newest);
-    const last = Math.min(heroIndex + per, recent.length);
-    const first = pad(heroIndex + 1);
-    $("hero-count").textContent = recent.length <= per ? `${pad(recent.length)} / ${pad(recent.length)}`
-      : per === 1 ? `${first} / ${pad(recent.length)}`
-      : `${first}–${pad(last)} / ${pad(recent.length)}`;
+    const first = Math.min(heroIndex + 1, recent.length);
+    const last = Math.min(heroIndex + fullyVisible, recent.length);
+    $("hero-count").textContent = first === last ? `${pad(first)} / ${pad(recent.length)}`
+                                                 : `${pad(first)}–${pad(last)} / ${pad(recent.length)}`;
   } else {
     $("hero-count").textContent = "";
   }
   $("hero-hint").hidden = recent.length === 0;
-  $("hero-prev").disabled = heroIndex === 0;
-  $("hero-next").disabled = heroIndex >= maxIndex;
+}
+
+// Arrows: move one card along (the carousel snaps to whole cards).
+function scrollCards(direction) {
+  $("carousel").scrollBy({ left: direction * cardStep() });
+}
+
+// Mouse drag (touch screens and trackpads already swipe natively).
+// A drag of more than a few pixels doesn't count as a click on a card.
+function enableDragScroll(box) {
+  let startX = 0, startScroll = 0, pointer = null, dragged = false;
+  box.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    pointer = e.pointerId;
+    startX = e.clientX;
+    startScroll = box.scrollLeft;
+    dragged = false;
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== pointer) return;
+    const dx = e.clientX - startX;
+    if (!dragged && Math.abs(dx) > 6) {
+      dragged = true;
+      box.classList.add("dragging");
+      box.setPointerCapture(pointer);
+    }
+    if (dragged) box.scrollLeft = startScroll - dx;
+  });
+  const end = (e) => {
+    if (e.pointerId !== pointer) return;
+    pointer = null;
+    if (!dragged) return;
+    box.classList.remove("dragging");
+    // Settle on the nearest card.
+    const step = cardStep() || 1;
+    box.scrollTo({ left: Math.round(box.scrollLeft / step) * step, behavior: "smooth" });
+  };
+  box.addEventListener("pointerup", end);
+  box.addEventListener("pointercancel", end);
+  // Swallow the click that follows a drag.
+  box.addEventListener("click", (e) => {
+    if (dragged) { e.stopPropagation(); e.preventDefault(); dragged = false; }
+  }, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1450,20 +1481,14 @@ function onAuthChange(signedIn, reason) {
 // Wire up the page
 // ---------------------------------------------------------------------------
 
-$("hero-prev").addEventListener("click", () => { heroIndex = Math.max(0, heroIndex - 1); updateHero(); });
-$("hero-next").addEventListener("click", () => { heroIndex++; updateHero(); });   // updateHero keeps it in range
-// The number of cards per row changes with the window width.
-addEventListener("resize", () => updateHero());
-// Swipe the card stack on touch screens.
-let touchX = null;
-$("stack").addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
-$("stack").addEventListener("touchend", (e) => {
-  if (touchX == null) return;
-  const dx = e.changedTouches[0].clientX - touchX;
-  touchX = null;
-  if (Math.abs(dx) < 40) return;
-  (dx < 0 ? $("hero-next") : $("hero-prev")).click();
-});
+$("hero-prev").addEventListener("click", () => scrollCards(-1));
+$("hero-next").addEventListener("click", () => scrollCards(1));
+// Keep the counter, arrows and fades in step with swiping and resizing.
+let heroFrame = 0;
+const queueHeroUpdate = () => { cancelAnimationFrame(heroFrame); heroFrame = requestAnimationFrame(updateHero); };
+$("carousel").addEventListener("scroll", queueHeroUpdate, { passive: true });
+addEventListener("resize", queueHeroUpdate);
+enableDragScroll($("carousel"));
 
 $("week-prev").addEventListener("click", () => { weekStart = addDays(weekStart, -7); renderWeek(); });
 $("week-next").addEventListener("click", () => { weekStart = addDays(weekStart, 7); renderWeek(); });

@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/300.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/400.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/500.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <div class="page">
@@ -29,26 +29,23 @@
     <!-- Problems loading data (missing config, network, permissions) show here. -->
     <div id="error" class="banner" role="alert" hidden></div>
 
-    <!-- ============ 1. HERO: most recent shots, three cards at a time ============ -->
+    <!-- ============ 1. HERO: most recent shots in a swipeable carousel ============ -->
     <section class="hero" aria-labelledby="hero-date">
-      <div class="row-between hero-head">
-        <div>
-          <p class="label">Last logged</p>
-          <h1 id="hero-date" class="display">&nbsp;</h1>
-          <p id="hero-bean" class="sub"></p>
-        </div>
-        <div class="pager">
-          <span id="hero-count" class="label"></span>
-          <button id="hero-prev" class="round light" type="button" aria-label="Newer pours">&larr;</button>
-          <button id="hero-next" class="round dark" type="button" aria-label="Older pours">&rarr;</button>
-        </div>
-      </div>
-      <!-- Cards slide along this track; empty cards fill the row when there
-           are fewer than three shots. -->
-      <div class="carousel" aria-label="Recent pours">
+      <p class="label">Last logged</p>
+      <h1 id="hero-date" class="display">&nbsp;</h1>
+      <p id="hero-bean" class="sub"></p>
+
+      <!-- Two cards at a time; swipe (or drag, or use the arrows) to see more.
+           The edges fade where there are more cards to scroll to. -->
+      <div id="carousel" class="carousel" aria-label="Recent pours">
         <div id="stack" class="track"></div>
       </div>
-      <p id="hero-hint" class="small muted">Your 5 most recent pours. Click a card for the full shot.</p>
+      <div class="pager hero-pager">
+        <button id="hero-prev" class="round light" type="button" aria-label="Newer pours">&larr;</button>
+        <button id="hero-next" class="round dark" type="button" aria-label="Older pours">&rarr;</button>
+        <span id="hero-count" class="label"></span>
+        <span id="hero-hint" class="small muted">Your 5 most recent pours. Click a card for the full shot.</span>
+      </div>
     </section>
 
     <!-- ============ 2. WEEK VIEW ============ -->
@@ -154,9 +151,9 @@
   <!-- config.js is gitignored; copy config.example.js to create it. -->
   <script src="config.js"></script>
   <!-- Fake data for ?demo (only used when the URL has ?demo). -->
-  <script src="demo.js"></script>
+  <script src="demo.js?v=9"></script>
   <!-- Owner sign-in (Supabase Auth). -->
-  <script src="auth.js"></script>
-  <script src="app.js"></script>
+  <script src="auth.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

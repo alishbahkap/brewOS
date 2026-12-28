@@ -102,35 +102,43 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* ================= 1. HERO ================= */
 .hero { margin-top: 56px; }
-.hero-head { align-items: flex-end; }
 .hero .label + .display { margin-top: 10px; }
-.hero .pager { padding-bottom: 6px; }
-#hero-hint { margin-top: 2px; }
 
-/* Carousel: --per cards are visible at once; the track slides left by one
-   card (plus the gap) for each step of --i (set by app.js). */
+/* Carousel: a sideways-scrolling row (swipe on touch screens and
+   trackpads, drag with the mouse, or use the arrows). Cards snap into place.
+   --per = how many whole cards fit; --peek = how much of the next card shows. */
 .carousel {
-  --per: 3;
+  --per: 2;
   --gap: 24px;
-  --edge: 22px;                     /* room for shadows; less than --gap, so off-screen cards stay hidden */
-  overflow: hidden;
-  padding: 8px var(--edge) 40px;
-  margin: 26px calc(-1 * var(--edge)) -14px;
+  --peek: 72px;
+  --fade: 64px;
+  margin-top: 34px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;            /* no scrollbar: swipe or use the arrows */
+  padding: 8px 0 34px;              /* room for the cards' shadows */
+  /* Soft fade at an edge where more cards are hidden (classes set by app.js). */
+  --fade-left: 0px;
+  --fade-right: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent 100%);
 }
-.track {
-  --i: 0;
-  display: flex;
-  gap: var(--gap);
-  transform: translateX(calc(var(--i) * -1 * (100% + var(--gap)) / var(--per)));
-  transition: transform 0.45s ease;
-}
+.carousel::-webkit-scrollbar { display: none; }
+.carousel.more-left  { --fade-left: var(--fade); }
+.carousel.more-right { --fade-right: var(--fade); }
+.carousel.dragging { scroll-snap-type: none; scroll-behavior: auto; cursor: grabbing; }
+.carousel.dragging .card { pointer-events: none; }
+.track { display: flex; gap: var(--gap); }
 
-/* One shot: a tall card, details on the left, photo on the right. */
+/* One shot: a landscape card, details on the left, photo on the right. */
 .card {
-  flex: 0 0 calc((100% - (var(--per) - 1) * var(--gap)) / var(--per));
-  height: 420px;
+  flex: 0 0 calc((100% - var(--per) * var(--gap) - var(--peek)) / var(--per));
+  scroll-snap-align: start;
+  height: 250px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 46%;
+  grid-template-columns: minmax(0, 1fr) 44%;
   gap: 8px;
   padding: 8px;
   border: 0;
@@ -140,40 +148,43 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   box-shadow: 0 12px 24px rgba(30, 20, 10, 0.14);
   text-align: left;
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.45s ease;
+  user-select: none;
+  transition: box-shadow 0.2s ease, opacity 0.45s ease;
 }
-.card:hover { transform: translateY(-3px); box-shadow: 0 16px 28px rgba(30, 20, 10, 0.2); }
-.card .card-body { display: flex; flex-direction: column; min-width: 0; padding: 12px 6px 10px 12px; }
+.card:hover { box-shadow: 0 16px 30px rgba(30, 20, 10, 0.22); }
+.card .card-body { display: flex; flex-direction: column; min-width: 0; padding: 12px 8px 10px 14px; }
 .card .row-between { align-items: baseline; }
 .card .label { color: var(--card-muted); font-size: 11px; }
-.card .card-date { font: 300 32px/1.1 var(--display); margin-top: 10px; }
-.card .card-title { font-size: 16px; font-weight: 500; margin-top: 10px; overflow-wrap: anywhere; }
-/* Bottom: rating on its own line, then the notes (at most 6 lines). */
+.card .card-date { font: 300 34px/1.1 var(--display); margin-top: 10px; }
+.card .card-title { font-size: 16px; font-weight: 500; margin-top: 8px; overflow-wrap: anywhere; }
+/* Bottom: rating on its own line, then the notes (at most 2 lines). */
 .card .card-meta { margin-top: auto; font-size: 14px; line-height: 1.45; color: var(--card-muted); }
-.card .card-meta .rating { display: block; color: var(--card-ink); font-weight: 500; margin-bottom: 4px; }
+.card .card-meta .rating { display: block; color: var(--card-ink); font-weight: 500; margin-bottom: 2px; }
 .card .card-meta .notes {
-  display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   overflow-wrap: anywhere;
 }
 .card .photo { border-radius: 12px; overflow: hidden; background: #3a2a1e; }
-.card .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card .photo img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 
 /* A new shot fades in at the front. */
 .card.arriving { animation: card-in 0.45s ease both; }
-@keyframes card-in { from { opacity: 0; transform: scale(0.94); } }
-/* A card pushed off the end by a new shot fades out before it's removed. */
-.card.leaving { opacity: 0; pointer-events: none; }
+/* (No sideways movement or scaling: the carousel snaps to card edges.) */
+@keyframes card-in { from { opacity: 0; transform: translateY(10px); } }
 
-/* Placeholder when there are fewer than three shots. */
+/* Placeholder when there are only a few shots. */
 .card.empty-card {
   display: grid; place-items: center;
   grid-template-columns: 1fr;
   background: transparent; color: var(--muted);
-  border: 1.5px dashed var(--line);
+  border: 1.5px dashed #d6d3ce;
   box-shadow: none; cursor: default;
   font-size: 14px;
 }
-.card.empty-card:hover { transform: none; box-shadow: none; }
+
+/* Arrows, counter and hint under the carousel. */
+.hero-pager { margin-top: 4px; flex-wrap: wrap; }
+.hero-pager #hero-hint { margin-left: auto; }
 
 svg.trace { width: 100%; height: 100%; display: block; }
 
@@ -362,7 +373,7 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
   .display.huge { font-size: 66px; }
 
   .hero { margin-top: 32px; }
-  .carousel { --per: 2; --gap: 18px; --edge: 16px; }
+  .carousel { --per: 1; --gap: 16px; --peek: 64px; --fade: 40px; }
 
   .week { margin-top: 110px; }
   .week .display { font-size: 38px; white-space: nowrap; }   /* fits next to the arrows */
@@ -375,14 +386,16 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
   .trace-card { padding: 22px 14px 14px; }
 }
 @media (max-width: 480px) {
-  .hero-head { flex-direction: column; align-items: flex-start; }
-  .carousel { --per: 1; }
-  .card { height: 380px; }
+  .carousel { --peek: 36px; --fade: 28px; }
+  .card { height: 220px; grid-template-columns: minmax(0, 1fr) 40%; }
+  .card .card-date { font-size: 28px; }
+  .hero-pager #hero-hint { margin-left: 0; flex-basis: 100%; }
   .stats.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 16px; }
   .stat .value { font-size: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card, .track, .toast { transition: none; }
+  .card, .toast { transition: none; }
+  .carousel { scroll-behavior: auto; }
   .card.arriving { animation: none; }
   .rec-dot { animation: none; }
 }

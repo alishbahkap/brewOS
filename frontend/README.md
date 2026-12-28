@@ -2,9 +2,11 @@
 
 A static web page (no build tools) with:
 
-- your 5 most recent shots as cards, three at a time (date, time and title
-  on the left, a photo on the right, rating and notes at the bottom); empty
-  cards fill the row if there are fewer than three. The title is the `bean`
+- your 5 most recent shots in a carousel of landscape cards, two at a time
+  (date, time and title on the left, a photo on the right, rating and notes
+  at the bottom). Swipe it (touch screen or trackpad), drag it with the
+  mouse, or use the arrows underneath; the edges fade where there are more
+  cards. Empty cards fill in when there are only a few shots. The title is the `bean`
   field, which says `SIMULATED` for now. **To do:** later it should show the
   drink name (Latte, Cappuccino...) instead,
 - a week view (one tile per day; click a day to open its latest pour),
@@ -89,6 +91,12 @@ details). Pick any picture; on a phone you can take one with the camera.
   can watch the live updates and the Recording state.
 
 Demo mode never talks to Supabase, has no sign-in and can't be edited.
+
+## Seeing your changes
+
+`index.html` loads `style.css?v=9`, `app.js?v=9` and so on. After changing
+one of those files, raise the number in `index.html` so browsers fetch the
+new copy instead of an old cached one (or press Ctrl+F5).
 
 ## Files
 
