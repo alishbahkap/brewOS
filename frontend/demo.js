@@ -53,6 +53,8 @@ const BrewDemo = (() => {
       [3, 9, 12, 0, 5, 10, 12], [5, 7, 55, 0, 4, 12, 12], [7, 7, 40, 2, 4, 16, 13], [8, 8, 0, 2, 2, 17, 13.5],
       [10, 7, 20, 3, 3, 16, 12], [12, 7, 5, 3, 5, 18, 11.5], [15, 8, 30, 2, null, null, null], [16, 9, 0, 0, 4, 8, 12],
     ];
+    const DRINKS = ["Latte", "Cappuccino", "Espresso", "Flat white", "Cortado", "Americano"];
+    const NOTES = ["Tea-like, floral.", "Sweet, a bit thin.", null, "Chocolatey, heavy body.", "Slightly sour, grind finer."];
     const shots = plan.map(([ago, hh, mm, bean, rating, roastedBefore, grind], i) => {
       const d = new Date(now - ago * day);
       d.setHours(hh, mm, 0, 0);
@@ -64,8 +66,9 @@ const BrewDemo = (() => {
         bean: BEANS[bean],
         rating,
         date: roast ? roast.toISOString().slice(0, 10) : null,
-        notes: i === 0 ? "Demo shot. Tea-like, floral." : null,
+        notes: NOTES[i % NOTES.length],
         grind,
+        drink: DRINKS[i % DRINKS.length],
       };
     });
     let nextId = 113;
@@ -76,7 +79,7 @@ const BrewDemo = (() => {
           id: nextId++,
           created_at: new Date().toISOString(),
           bean: BEANS[nextId % BEANS.length],
-          rating: null, date: null, notes: "Live demo shot", grind: null,
+          rating: null, date: null, notes: "Live demo shot", grind: null, drink: null,
         });
       }, NEW_SHOT_EVERY_MS);
     }

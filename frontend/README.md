@@ -2,12 +2,14 @@
 
 A static web page (no build tools) with:
 
-- a swipeable stack of photo cards for your 5 most recent shots,
+- your 5 most recent shots as landscape cards, three at a time (drink,
+  date and time on the left, a photo on the right, rating and notes at the
+  bottom); empty cards fill the row if there are fewer than three,
 - a week view (one tile per day; click a day to open its latest pour),
 - a full-screen shot view with pressure, temperature, weight and flow charts,
   and buttons to switch between pours of the same day,
 - **live updates**: new shots from the board slide in by themselves,
-- **owner-only editing**: visitors can only look; you sign in to edit bean,
+- **owner-only editing**: visitors can only look; you sign in to edit drink, bean,
   roast date, grind, rating and notes.
 
 The card photos are CC0 images from Wikimedia Commons (see
@@ -61,7 +63,7 @@ not in the page at all until you sign in.
 
 Edits send your own sign-in token (`Authorization: Bearer ...`) as well as
 the publishable key (`apikey`). The database only accepts edits that carry
-the owner's token, and only to those five columns. If your sign-in has run
+the owner's token, and only to those six columns. If your sign-in has run
 out, the page signs you out and says "Session expired, sign in again".
 
 ## Demo mode (no database needed)

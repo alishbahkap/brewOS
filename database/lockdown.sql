@@ -15,8 +15,8 @@
 --                    their own app_metadata, only an admin can):
 --                      brewos_role = "device"  the ESP32 board: may ADD shots
 --                                              and readings, nothing else
---                      brewos_role = "owner"   you: may EDIT bean, date,
---                                              grind, rating, notes
+--                      brewos_role = "owner"   you: may EDIT drink, bean,
+--                                              date, grind, rating, notes
 --                    Any other signed-in user (there shouldn't be one) can
 --                    only read, same as anon.
 --
@@ -30,6 +30,12 @@
 -- ===========================================================================
 
 begin;
+
+-- ---------------------------------------------------------------------------
+-- 0. The "drink" column (Latte, Cappuccino...), filled in by you on the
+--    dashboard. "if not exists": does nothing if it's already there.
+-- ---------------------------------------------------------------------------
+alter table public.shots add column if not exists drink text;
 
 -- ---------------------------------------------------------------------------
 -- 1. Turn on Row Level Security (RLS).
@@ -65,9 +71,9 @@ grant insert (bean, notes) on table public.shots to authenticated;
 -- Adding readings (all the columns the firmware sends). Board only (step 4).
 grant insert (shot_id, t_ms, temp_c, pressure_bar, weight_g) on table public.readings to authenticated;
 
--- Editing a shot: only these five columns. Owner only (step 4).
+-- Editing a shot: only these six columns. Owner only (step 4).
 -- "date" is quoted because it's also the name of a type.
-grant update (bean, "date", grind, rating, notes) on table public.shots to authenticated;
+grant update (drink, bean, "date", grind, rating, notes) on table public.shots to authenticated;
 
 -- anon gets no insert, update or delete at all.
 
@@ -94,7 +100,7 @@ create policy "brewos: board can add shots"
   to authenticated
   with check ((auth.jwt() -> 'app_metadata' ->> 'brewos_role') = 'device');
 
--- shots: only you can update (and only the five columns granted in step 3).
+-- shots: only you can update (and only the six columns granted in step 3).
 drop policy if exists "brewos: owner can edit shots" on public.shots;
 create policy "brewos: owner can edit shots"
   on public.shots for update
@@ -136,6 +142,8 @@ create policy "brewos: board can add readings to new shots"
 -- ---------------------------------------------------------------------------
 
 -- Text fields can't be used to store huge junk.
+alter table public.shots drop constraint if exists shots_drink_length;
+alter table public.shots add  constraint shots_drink_length check (char_length(drink) <= 50);
 alter table public.shots drop constraint if exists shots_bean_length;
 alter table public.shots add  constraint shots_bean_length  check (char_length(bean)  <= 200);
 alter table public.shots drop constraint if exists shots_notes_length;
@@ -205,6 +213,9 @@ commit;
 -- grant select, insert         on table public.readings to anon;
 --
 -- -- Remove the new CHECK constraints (rating_range was there before; it stays).
+-- -- (The drink column is left in place so no data is lost; to remove it:
+-- --  alter table public.shots drop column drink;)
+-- alter table public.shots    drop constraint if exists shots_drink_length;
 -- alter table public.shots    drop constraint if exists shots_bean_length;
 -- alter table public.shots    drop constraint if exists shots_notes_length;
 -- alter table public.shots    drop constraint if exists shots_grind_range;

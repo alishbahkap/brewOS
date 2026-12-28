@@ -19,6 +19,7 @@ The ESP32 and the web dashboard both talk to it through Supabase's REST API
 | `date`       | date          | Roast date of the beans. |
 | `notes`      | text          | Free-text tasting notes. The firmware writes `simulated`. |
 | `grind`      | real          | Grinder setting. |
+| `drink`      | text          | What you made: Latte, Cappuccino... Shown as the card title (shots without one show the bean). Added by `lockdown.sql`. |
 
 The firmware only fills in `bean` and `notes`; you fill in the rest later in
 the dashboard.
@@ -49,7 +50,7 @@ protects the data is the set of rules in [`lockdown.sql`](lockdown.sql):
 |-----|------------------|---------|
 | Anyone (website visitors) | publishable key only (`anon`) | **Read** shots and readings. Nothing else. |
 | The ESP32 board | signs in as the **device user** (role `device`) | **Add** shots (only `bean`, `notes`) and readings (only for a shot from the last 15 minutes). No edits, no deletes. |
-| You | sign in on the dashboard as the **owner** (role `owner`) | **Edit** `bean`, `date`, `grind`, `rating`, `notes` on shots. No deletes. |
+| You | sign in on the dashboard as the **owner** (role `owner`) | **Edit** `drink`, `bean`, `date`, `grind`, `rating`, `notes` on shots. No deletes. |
 
 The role is a label (`brewos_role`) in each user's `app_metadata`, set by
 [`roles.sql`](roles.sql). Users can't change their own `app_metadata`, so

@@ -496,12 +496,7 @@ function handleNewShots(fresh) {
 
   // Card stack: slide the new shot(s) in at the front.
   if (!prevNewest) renderHero();
-  else {
-    added.forEach(addHeroCard);
-    heroIndex = 0;
-    void $("stack").offsetWidth;            // let the browser see the start position first...
-    updateHero();                           // ...so this change animates
-  }
+  else addHeroCards(added);
 
   // Week view: if it was showing the newest week, follow the new shot into a
   // new week; otherwise just redraw the day tiles that changed.
@@ -521,7 +516,7 @@ function handleNewShots(fresh) {
   // The detail view, if open, is left alone: just tell the user.
   const last = added[added.length - 1];
   showToast(added.length === 1
-    ? `New shot · ${hhmm(last.created_at)} · ${last.bean || "Unknown bean"}`
+    ? `New shot · ${hhmm(last.created_at)} · ${drinkLabel(last)}`
     : `${added.length} new shots`);
 }
 
@@ -553,121 +548,161 @@ function showToast(text) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Hero card stack
+// 1. Hero carousel: landscape cards, three visible at a time
 // ---------------------------------------------------------------------------
+
+const MIN_CARDS = 3;              // fill the row with empty cards up to this many
 
 function recentShots() {
   return allShots.slice(0, HERO_COUNT);   // allShots is already newest first
 }
 
+// What the drink was ("Latte", "Cappuccino"...). Shots without a drink yet
+// show their bean instead (simulated shots say "SIMULATED").
+const drinkLabel = (shot) => shot.drink || shot.bean || "Unknown drink";
+
+// How many cards fit side by side right now (3, or fewer on small screens;
+// set by --per in style.css).
+function cardsPerView() {
+  const n = parseInt(getComputedStyle($("stack").parentElement).getPropertyValue("--per"), 10);
+  return Number.isFinite(n) && n > 0 ? n : MIN_CARDS;
+}
+
 function renderHero() {
   const recent = recentShots();
-  const stack = $("stack");
-  stack.replaceChildren();
+  const track = $("stack");
+  track.replaceChildren(...recent.map(makeCard));
+  padEmptyCards();
+  heroIndex = 0;
 
   if (recent.length === 0) {
     $("hero-date").textContent = "No shots yet";
     $("hero-bean").textContent = "Press the BOOT button on the board to pull your first shot. It will appear here by itself.";
-    $("hero-hint").hidden = true;
-    $("hero-prev").hidden = $("hero-next").hidden = true;
-    $("hero-count").textContent = "";
-    return;
   }
-  $("hero-hint").hidden = false;
-  $("hero-prev").hidden = $("hero-next").hidden = false;
-
-  recent.forEach((shot, i) => {
-    const card = makeCard(shot);
-    card.dataset.index = i;
-    stack.append(card);
-  });
   updateHero();
 }
 
-// One card of the stack (position is set later by updateHero).
+// Keep at least MIN_CARDS cards in the row: add or drop empty placeholders.
+function padEmptyCards() {
+  const track = $("stack");
+  const real = track.querySelectorAll(".card:not(.empty-card):not(.leaving)").length;
+  let empties = [...track.querySelectorAll(".empty-card")];
+  while (real + empties.length > MIN_CARDS && empties.length) empties.pop().remove();
+  for (let n = real + empties.length; n < MIN_CARDS; n++) {
+    const blank = el("div", "card empty-card", "No pour yet");
+    blank.setAttribute("aria-hidden", "true");
+    track.append(blank);
+  }
+}
+
+// One card: details on the left, coffee photo on the right.
 function makeCard(shot) {
   const card = el("button", "card");
   card.type = "button";
   card.dataset.id = shot.id;   // lets other code find this shot's card
-  card.addEventListener("click", () => {
-    // Front card opens the shot; a card behind it comes to the front.
-    const i = Number(card.dataset.index);
-    if (i === heroIndex) openDetail(shot.id, card);
-    else { heroIndex = i; updateHero(); }
-  });
+  card.addEventListener("click", () => openDetail(shot.id, card));
 
-  // Coffee photo at the top of the card (decorative, so empty alt text).
+  const body = el("div", "card-body");
+  const top = el("div", "row-between");
+  top.append(el("span", "label", "Logged"), el("span", "label", hhmm(shot.created_at)));
+  body.append(top,
+              el("div", "card-date", dayMonth(shot.created_at)),
+              el("div", "card-title", drinkLabel(shot)),
+              el("div", "card-meta", " "));
+
+  // Coffee photo (decorative, so empty alt text).
   const photo = el("div", "photo");
   const img = el("img");
   img.src = COFFEE_IMAGES[Math.abs(Number(shot.id) || 0) % COFFEE_IMAGES.length];
   img.alt = "";
   img.loading = "lazy";
   photo.append(img);
-  const body = el("div", "card-body");
-  const top = el("div", "row-between");
-  top.append(el("span", "label", "Logged"), el("span", "label", hhmm(shot.created_at)));
-  const meta = el("div", "card-meta", " ");
-  body.append(top, el("div", "card-date", dayMonth(shot.created_at)),
-              el("div", "card-bean", shot.bean || "Unknown bean"), meta);
-  card.append(photo, body);
+
+  card.append(body, photo);
+  card.setAttribute("aria-label", `${dayMonth(shot.created_at)} ${hhmm(shot.created_at)}, ${drinkLabel(shot)}. Open full shot.`);
   fillCardMeta(card, shot);
   return card;
 }
 
-// "36 g out / 93 °C / 30 s" line on a card, or "Recording..." while the
-// readings are still arriving.
+// Bottom line of a card: "4 / 5 · notes", or "Recording..." while the
+// shot's readings are still arriving.
 function fillCardMeta(card, shot) {
   const meta = card.querySelector(".card-meta");
-  getReadings(shot).then((readings) => {
+  const show = () => {
     if (isRecording(shot.id)) {
       meta.replaceChildren(recordingLabel());
-    } else {
-      const s = shotStats(readings);
-      meta.textContent = `${fmt(s.weightFinal, 0)} g out / ${fmt(s.tempAvg, 0)} °C / ${s.seconds ?? "-"} s`;
+      return;
     }
-  }).catch(() => { meta.textContent = " "; });
+    const rating = el("span", "rating", shot.rating ? `${shot.rating} / 5` : "Not rated");
+    meta.replaceChildren(rating, shot.notes ? ` · ${shot.notes}` : "");
+  };
+  show();
+  getReadings(shot).then(show).catch(() => {});
 }
 
-// Put a new shot's card at the front of the stack. It starts off to the left
-// (position -1) and slides in when updateHero() runs; the card that drops off
-// the end slides away and is then removed, so the stack stays at 5 cards.
-function addHeroCard(shot) {
-  const stack = $("stack");
-  const card = makeCard(shot);
-  card.dataset.pos = -1;
-  card.style.setProperty("--pos", 0);
-  stack.prepend(card);
-  const cards = [...stack.querySelectorAll(".card:not(.leaving)")];
-  cards.forEach((c, i) => { c.dataset.index = i; });
-  for (const old of cards.slice(HERO_COUNT)) {
-    old.classList.add("leaving");
-    old.dataset.pos = HERO_COUNT;
-    old.style.setProperty("--pos", HERO_COUNT);
-    old.tabIndex = -1;
-    old.setAttribute("aria-hidden", "true");
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setTimeout(() => old.remove(), reduced ? 0 : 500);
+// Put new shots' cards at the front. The row slides right to make room;
+// cards past the 5th are removed, and an empty placeholder is dropped.
+function addHeroCards(added) {
+  const track = $("stack");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const shot of added) {
+    const card = makeCard(shot);
+    card.classList.add("arriving");
+    track.prepend(card);
+    setTimeout(() => card.classList.remove("arriving"), 500);
   }
+  const real = [...track.querySelectorAll(".card:not(.empty-card):not(.leaving)")];
+  for (const old of real.slice(HERO_COUNT)) {
+    old.classList.add("leaving");
+    old.tabIndex = -1;
+    setTimeout(() => old.remove(), reduced ? 0 : 450);
+  }
+  padEmptyCards();
+
+  // Jump the track so the old cards stay where they were, then slide it back
+  // to the start: the row glides right and the new card appears in front.
+  track.style.transition = "none";
+  track.style.setProperty("--i", heroIndex + added.length);
+  void track.offsetWidth;                  // apply that position before animating
+  track.style.transition = "";
+  heroIndex = 0;
+  updateHero();
 }
 
-// Move the cards to their positions for the current heroIndex.
+// Slide the track to heroIndex and update the text, counter and arrows.
 function updateHero() {
   const recent = recentShots();
-  for (const card of $("stack").querySelectorAll(".card:not(.leaving)")) {
-    const pos = Number(card.dataset.index) - heroIndex;   // 0 = front, -1 = already swiped away
-    card.dataset.pos = pos < 0 ? -1 : pos;
-    card.style.setProperty("--pos", Math.max(pos, 0));
-    card.tabIndex = pos === 0 ? 0 : -1;
-    card.setAttribute("aria-hidden", String(pos !== 0));
-    const shot = recent[card.dataset.index];
-    card.setAttribute("aria-label", `${dayMonth(shot.created_at)} ${hhmm(shot.created_at)}, ${shot.bean || "unknown bean"}. Open full trace.`);
+  const track = $("stack");
+  const cards = [...track.querySelectorAll(".card:not(.leaving)")];
+  const per = cardsPerView();
+  const maxIndex = Math.max(0, cards.length - per);
+  heroIndex = Math.min(Math.max(0, heroIndex), maxIndex);
+  track.style.setProperty("--i", heroIndex);
+
+  // Only the cards in view can be tabbed to or read out.
+  cards.forEach((card, i) => {
+    const visible = i >= heroIndex && i < heroIndex + per;
+    if (!card.classList.contains("empty-card")) {
+      card.tabIndex = visible ? 0 : -1;
+      card.setAttribute("aria-hidden", String(!visible));
+    }
+  });
+
+  if (recent.length) {
+    const newest = recent[0];
+    $("hero-date").textContent = `${dayMonth(newest.created_at)},`;
+    $("hero-bean").textContent = drinkLabel(newest);
+    const last = Math.min(heroIndex + per, recent.length);
+    const first = pad(heroIndex + 1);
+    $("hero-count").textContent = recent.length <= per ? `${pad(recent.length)} / ${pad(recent.length)}`
+      : per === 1 ? `${first} / ${pad(recent.length)}`
+      : `${first}–${pad(last)} / ${pad(recent.length)}`;
+  } else {
+    $("hero-count").textContent = "";
   }
-  const shot = recent[heroIndex];
-  $("hero-date").textContent = `${dayMonth(shot.created_at)},`;
-  $("hero-bean").textContent = shot.bean || "Unknown bean";
-  $("hero-count").textContent = `${pad(heroIndex + 1)} / ${pad(recent.length)}`;
+  $("hero-hint").hidden = recent.length === 0;
   $("hero-prev").disabled = heroIndex === 0;
-  $("hero-next").disabled = heroIndex === recent.length - 1;
+  $("hero-next").disabled = heroIndex >= maxIndex;
 }
 
 // ---------------------------------------------------------------------------
@@ -720,7 +755,7 @@ function makeDayTile(d) {
   const bottom = el("div", "bottom");
   if (pours.length) {
     const latest = pours[0];
-    bottom.append(el("span", null, latest.bean || "Unknown bean"),
+    bottom.append(el("span", null, drinkLabel(latest)),
                   el("span", null, pours.length > 1 ? `${pours.length} pours` : ""));
     getReadings(latest).then((r) => {
       if (isRecording(latest.id)) {
@@ -732,7 +767,7 @@ function makeDayTile(d) {
       }
     }).catch(() => {});
     tile.dataset.id = latest.id;   // lets closeDetail() find it again after a redraw
-    tile.setAttribute("aria-label", `${weekday(d)} ${dayMonth(d)}: ${pours.length} pour${pours.length > 1 ? "s" : ""}. Open the latest.`);
+    tile.setAttribute("aria-label", `${weekday(d)} ${dayMonth(d)}, ${drinkLabel(latest)}: ${pours.length} pour${pours.length > 1 ? "s" : ""}. Open the latest.`);
     // Open the day's latest pour; the detail view lets you switch to the others.
     tile.addEventListener("click", () => openDetail(latest.id, tile));
   } else {
@@ -834,7 +869,7 @@ function renderDayPours(shot) {
   const box = $("d-pours");
   box.hidden = pours.length < 2;
   box.replaceChildren(...pours.map((p) => {
-    const pill = el("button", "pill", `${hhmm(p.created_at)} · ${p.bean || "Unknown bean"}`);
+    const pill = el("button", "pill", `${hhmm(p.created_at)} · ${drinkLabel(p)}`);
     pill.type = "button";
     pill.setAttribute("aria-pressed", String(p.id === shot.id));
     pill.addEventListener("click", () => { if (p.id !== detailId) openDetail(p.id, lastFocus); });
@@ -845,7 +880,8 @@ function renderDayPours(shot) {
 function fillDetailInfo(shot) {
   $("d-logged").textContent = `Logged ${weekday(shot.created_at)} at ${hhmm(shot.created_at)}`;
   $("d-date").textContent = dayMonth(shot.created_at);
-  $("d-bean").textContent = shot.bean || "Unknown bean";
+  $("d-bean").textContent = drinkLabel(shot);
+  $("d-bean-fact").textContent = shot.bean || "Not set";
   $("d-roast").textContent = shot.date ? dayMonthYear(parseYmd(shot.date)) : "Not set";
   $("d-grind").textContent = shot.grind ?? "Not set";
   $("d-rating-text").textContent = shot.rating ? `${shot.rating} / 5` : "Not rated";
@@ -1053,6 +1089,17 @@ function showEditForm() {
 
   const form = el("form", "edit-form");
   form.id = "edit-form";
+  // The drink field only appears once the "drink" column exists in the
+  // database (database/lockdown.sql adds it).
+  const hasDrink = "drink" in shot;
+  const drink = input("f-drink", "text", { maxlength: "50", list: "drink-options" });
+  const drinkOptions = el("datalist");
+  drinkOptions.id = "drink-options";
+  for (const d of ["Espresso", "Latte", "Cappuccino", "Flat white", "Cortado", "Americano", "Macchiato", "Mocha"]) {
+    const o = el("option");
+    o.value = d;
+    drinkOptions.append(o);
+  }
   const bean = input("f-bean", "text", { maxlength: "200" });
   const date = input("f-date", "date");
   const grind = input("f-grind", "number", { step: "0.1", min: "0", max: "1000" });
@@ -1066,6 +1113,7 @@ function showEditForm() {
   }
   const notes = input("f-notes", "textarea", { rows: "3", maxlength: "2000" });
   // .value, not innerHTML: whatever is in the database stays plain text.
+  drink.value = shot.drink ?? "";
   bean.value = shot.bean ?? "";
   date.value = shot.date ?? "";
   grind.value = shot.grind ?? "";
@@ -1081,12 +1129,13 @@ function showEditForm() {
   cancel.addEventListener("click", () => { renderEditControls(); $("d-edit")?.focus(); });
   actions.append(save, cancel);
 
+  if (hasDrink) form.append(field("Drink", drink), drinkOptions);
   form.append(field("Bean", bean), field("Roast date", date), field("Grind", grind),
               field("Rating", rating), field("Notes", notes, true), actions);
   form.addEventListener("submit", saveShot);
   $("d-view").hidden = true;
   $("d-view").after(form);
-  bean.focus();
+  (hasDrink ? drink : bean).focus();
 }
 
 async function saveShot(event) {
@@ -1103,6 +1152,7 @@ async function saveShot(event) {
     rating: $("f-rating").value === "" ? null : Number($("f-rating").value),
     notes: orNull($("f-notes").value),
   };
+  if ($("f-drink")) changes.drink = orNull($("f-drink").value);
 
   $("save").disabled = true;
   try {
@@ -1111,6 +1161,7 @@ async function saveShot(event) {
     const shot = allShots.find((s) => s.id === id);
     Object.assign(shot, changes, saved && typeof saved === "object" ? {
       bean: saved.bean, date: saved.date, grind: saved.grind, rating: saved.rating, notes: saved.notes,
+      ...("drink" in saved ? { drink: saved.drink } : {}),
     } : {});
     rebuildDayIndex();
     renderAll();
@@ -1203,7 +1254,9 @@ function onAuthChange(signedIn, reason) {
 // ---------------------------------------------------------------------------
 
 $("hero-prev").addEventListener("click", () => { heroIndex = Math.max(0, heroIndex - 1); updateHero(); });
-$("hero-next").addEventListener("click", () => { heroIndex = Math.min(recentShots().length - 1, heroIndex + 1); updateHero(); });
+$("hero-next").addEventListener("click", () => { heroIndex++; updateHero(); });   // updateHero keeps it in range
+// The number of cards per row changes with the window width.
+addEventListener("resize", () => updateHero());
 // Swipe the card stack on touch screens.
 let touchX = null;
 $("stack").addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
