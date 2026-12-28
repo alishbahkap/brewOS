@@ -2,6 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Content Security Policy: the browser only loads code, styles, fonts and
+       images from this site and cdn.jsdelivr.net, and only talks to Supabase.
+       If anyone ever got HTML into the page, it still couldn't run scripts
+       from elsewhere or send data anywhere else.
+       Note: frame-ancestors (stop other sites showing this page in a frame)
+       can't be set from a <meta> tag, only as an HTTP header, which GitHub
+       Pages doesn't let us set. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data:; connect-src https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <!-- Don't tell other sites which page a visitor came from. -->
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>brewOS - shot log</title>
   <link rel="icon" href="data:,">  <!-- no favicon file; stops a 404 in the console -->
@@ -131,7 +141,11 @@
   </div>
 
   <!-- Chart.js from a CDN: no build tools needed. -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <!-- integrity = fingerprint of this exact file: if the CDN ever served a
+       changed copy, the browser would refuse to run it. -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"
+          integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC"
+          crossorigin="anonymous"></script>
   <!-- config.js is gitignored; copy config.example.js to create it. -->
   <script src="config.js"></script>
   <!-- Fake data for ?demo (only used when the URL has ?demo). -->
