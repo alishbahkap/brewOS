@@ -184,7 +184,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* Arrows, counter and hint under the carousel. */
 .hero-pager { margin-top: 4px; flex-wrap: wrap; }
-.hero-pager #hero-hint { margin-left: auto; }
 
 svg.trace { width: 100%; height: 100%; display: block; }
 
@@ -400,7 +399,6 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
   .carousel { --peek: 36px; --fade: 28px; }
   .card { height: 220px; grid-template-columns: minmax(0, 1fr) 40%; }
   .card .card-date { font-size: 28px; }
-  .hero-pager #hero-hint { margin-left: 0; flex-basis: 100%; }
   .stats.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 16px; }
   .stat .value { font-size: 32px; }
 }

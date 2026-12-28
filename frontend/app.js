@@ -708,7 +708,6 @@ function updateHero() {
   } else {
     $("hero-count").textContent = "";
   }
-  $("hero-hint").hidden = recent.length === 0;
 }
 
 // Arrows: move one card along (the carousel snaps to whole cards).

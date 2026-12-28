@@ -94,7 +94,7 @@ Demo mode never talks to Supabase, has no sign-in and can't be edited.
 
 ## Seeing your changes
 
-`index.html` loads `style.css?v=9`, `app.js?v=9` and so on. After changing
+`index.html` loads `style.css?v=12`, `app.js?v=12` and so on. After changing
 one of those files, raise the number in `index.html` so browsers fetch the
 new copy instead of an old cached one (or press Ctrl+F5).
 
