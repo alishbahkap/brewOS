@@ -2,12 +2,14 @@
 
 A static web page (no build tools) with:
 
-- a swipeable stack of your 5 most recent shots,
-- a week view (one tile per day; pick a day and a pour to see its numbers),
-- a catalogue of every shot (sort by newest or best rated, filter by minimum
-  rating and date range),
-- a full-screen shot view with pressure, temperature, weight and flow charts
-  and an edit form for bean, roast date, grind, rating and notes.
+- a swipeable stack of photo cards for your 5 most recent shots,
+- a week view (one tile per day; click a day to open its latest pour),
+- a full-screen shot view with pressure, temperature, weight and flow charts,
+  buttons to switch between pours of the same day, and an edit form for bean,
+  roast date, grind, rating and notes.
+
+The card photos are CC0 images from Wikimedia Commons (see
+`images/CREDITS.md`).
 
 Flow (g/s) isn't stored in the database: the page works it out from how fast
 the weight rises.

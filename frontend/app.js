@@ -10,10 +10,9 @@
 // column called "date" and also has a "grind" column.
 //
 // Page sections (see index.html):
-//   1. hero       - the 5 most recent shots as a swipeable card stack
-//   2. week view  - one tile per day, pick a day and a pour to see its numbers
-//   3. catalogue  - every shot, sortable and filterable
-//   4. detail     - full-screen view of one shot: facts, numbers, charts, edit form
+//   1. hero       - the 5 most recent shots as a swipeable stack of photo cards
+//   2. week view  - one tile per day; click a day to open its latest pour
+//   3. detail     - full-screen view of one shot: facts, numbers, charts, edit form
 
 "use strict";
 
@@ -24,15 +23,16 @@ let allShots = [];               // every shot from the database, newest first
 const readingsCache = new Map(); // shot id -> Promise of its readings (fetched once)
 let heroIndex = 0;               // which recent shot is at the front of the stack
 let weekStart = null;            // Date: Monday of the week shown in week view
-let selectedDay = null;          // "YYYY-MM-DD" picked in week view
-let selectedPourId = null;       // shot id picked in the week view's pills
-let dayShownId = null;           // shot whose numbers the week view is showing
-let sortMode = "newest";         // catalogue sort: "newest" or "rating"
 let detailId = null;             // shot open in the detail overlay (null = closed)
 let charts = [];                 // Chart.js instances in the detail overlay
 let lastFocus = null;            // element to re-focus when the overlay closes
 
 const HERO_COUNT = 5;            // how many recent shots the card stack shows
+
+// Photos for the hero cards (CC0, see images/CREDITS.md). A shot always gets
+// the same photo: shot id modulo the number of photos.
+const COFFEE_IMAGES = ["images/coffee-1.jpg", "images/coffee-2.jpg", "images/coffee-3.jpg",
+                       "images/coffee-4.jpg", "images/coffee-5.jpg"];
 
 // Shortcut for document.getElementById
 const $ = (id) => document.getElementById(id);
@@ -202,20 +202,7 @@ function el(tag, className, text) {
   return e;
 }
 
-// Rating as dots: 4 -> ●●●●○ (the empty ones are lighter)
-function ratingDots(rating, target) {
-  target.replaceChildren();
-  if (!rating) {
-    target.append(el("span", "off", "○○○○○"));
-    target.setAttribute("aria-label", "not rated");
-    return target;
-  }
-  target.append(document.createTextNode("●".repeat(rating)), el("span", "off", "○".repeat(5 - rating)));
-  target.setAttribute("aria-label", `rated ${rating} of 5`);
-  return target;
-}
-
-// A little SVG picture of a shot (used on cards and day tiles):
+// A little SVG picture of a shot (used on the week view's day tiles):
 // pressure (amber), weight (crema) and temperature (dotted).
 // The SVG is 100 x 60 units and stretched to fill its box.
 function miniTrace(readings) {
@@ -283,14 +270,12 @@ async function loadShots() {
   }
   heroIndex = 0;
   weekStart = mondayOf(allShots.length ? new Date(allShots[0].created_at) : new Date());
-  selectedDay = null;
   renderAll();
 }
 
 function renderAll() {
   renderHero();
   renderWeek();
-  renderCatalogue();
 }
 
 // ---------------------------------------------------------------------------
@@ -321,25 +306,31 @@ function renderHero() {
     const card = el("button", "card");
     card.type = "button";
     card.dataset.index = i;
+    card.dataset.id = shot.id;   // lets closeDetail() find it again after a redraw
     card.addEventListener("click", () => {
       // Front card opens the shot; a card behind it comes to the front.
       if (i === heroIndex) openDetail(shot.id, card);
       else { heroIndex = i; updateHero(); }
     });
 
-    const mini = el("div", "mini");
+    // Coffee photo at the top of the card (decorative, so empty alt text).
+    const photo = el("div", "photo");
+    const img = el("img");
+    img.src = COFFEE_IMAGES[shot.id % COFFEE_IMAGES.length];
+    img.alt = "";
+    img.loading = "lazy";
+    photo.append(img);
     const body = el("div", "card-body");
     const top = el("div", "row-between");
     top.append(el("span", "label", "Logged"), el("span", "label", hhmm(shot.created_at)));
     const meta = el("div", "card-meta", " ");
     body.append(top, el("div", "card-date", dayMonth(shot.created_at)),
                 el("div", "card-bean", shot.bean || "Unknown bean"), meta);
-    card.append(mini, body);
+    card.append(photo, body);
     stack.append(card);
 
-    // Fill in the trace and numbers once this shot's readings arrive.
+    // Fill in the numbers once this shot's readings arrive.
     getReadings(shot.id).then((readings) => {
-      mini.replaceChildren(miniTrace(readings));
       const s = shotStats(readings);
       meta.textContent = `${fmt(s.weightFinal, 0)} g out / ${fmt(s.tempAvg, 0)} °C / ${s.seconds ?? "-"} s`;
     }).catch((e) => showError(e.message));
@@ -388,20 +379,12 @@ function renderWeek() {
   const oldest = allShots.length ? new Date(allShots[allShots.length - 1].created_at) : new Date();
   $("week-prev").disabled = weekStart <= mondayOf(oldest);
 
-  // Default selection: the latest day of this week that has shots.
-  const dayKeys = days.map(ymd);
-  if (!dayKeys.includes(selectedDay) || shotsOnDay(selectedDay).length === 0) {
-    selectedDay = [...dayKeys].reverse().find((d) => shotsOnDay(d).length > 0) || null;
-    selectedPourId = selectedDay ? shotsOnDay(selectedDay)[0].id : null;
-  }
-
   $("days").replaceChildren(...days.map((d) => {
     const key = ymd(d);
-    const pours = shotsOnDay(key);
+    const pours = shotsOnDay(key);              // newest first
     const tile = el("button", "day" + (pours.length ? " has-shots" : ""));
     tile.type = "button";
     tile.disabled = pours.length === 0;
-    tile.setAttribute("aria-pressed", String(key === selectedDay));
     const top = el("div", "top");
     top.append(el("span", "dow", weekday(d)), el("span", "num", String(d.getDate())));
     const mini = el("div", "mini");
@@ -410,11 +393,10 @@ function renderWeek() {
       bottom.append(el("span", null, pours[0].bean || "Unknown bean"),
                     el("span", null, pours.length > 1 ? `${pours.length} pours` : ""));
       getReadings(pours[0].id).then((r) => mini.replaceChildren(miniTrace(r))).catch(() => {});
-      tile.addEventListener("click", () => {
-        selectedDay = key;
-        selectedPourId = pours[0].id;
-        renderWeek();
-      });
+      tile.dataset.id = pours[0].id;   // lets closeDetail() find it again after a redraw
+      tile.setAttribute("aria-label", `${weekday(d)} ${dayMonth(d)}: ${pours.length} pour${pours.length > 1 ? "s" : ""}. Open the latest.`);
+      // Open the day's latest pour; the detail view lets you switch to the others.
+      tile.addEventListener("click", () => openDetail(pours[0].id, tile));
     } else {
       mini.style.background = "none";
       bottom.append(el("span", null, "No log"));
@@ -423,110 +405,17 @@ function renderWeek() {
     return tile;
   }));
 
-  renderDayDetail();
-}
-
-function renderDayDetail() {
-  const pours = selectedDay ? shotsOnDay(selectedDay) : [];
-  const shot = pours.find((s) => s.id === selectedPourId) || pours[0];
-
-  if (!shot) {
-    $("day-logged").textContent = "";
-    $("day-date").textContent = "";
-    $("day-bean").textContent = allShots.length ? "No pours this week. Use the arrows to see other weeks." : "No pours yet.";
-    $("day-pours").replaceChildren();
-    $("day-open").hidden = true;
-    $("day-rating").replaceChildren();
-    $("day-stats").replaceChildren();
-    return;
-  }
-
-  $("day-logged").textContent = `Logged ${weekday(shot.created_at)} at ${hhmm(shot.created_at)}`;
-  $("day-date").textContent = dayMonth(shot.created_at);
-  $("day-bean").textContent = shot.bean || "Unknown bean";
-  $("day-open").hidden = false;
-  $("day-open").onclick = () => openDetail(shot.id, $("day-open"));
-  ratingDots(shot.rating, $("day-rating"));
-
-  // One pill per pour that day: "14:10 · Ethiopia Guji"
-  $("day-pours").replaceChildren(...pours.map((p) => {
-    const pill = el("button", "pill", `${hhmm(p.created_at)} · ${p.bean || "Unknown bean"}`);
-    pill.type = "button";
-    pill.setAttribute("aria-pressed", String(p.id === shot.id));
-    pill.addEventListener("click", () => { selectedPourId = p.id; renderDayDetail(); });
-    return pill;
-  }));
-
-  renderStats($("day-stats"), [["-", "g out"], ["-", "°C avg"], ["-", "seconds"]]);
-  dayShownId = shot.id;
-  getReadings(shot.id).then((readings) => {
-    if (dayShownId !== shot.id) return;   // another pour was picked meanwhile
-    const s = shotStats(readings);
-    renderStats($("day-stats"), [[fmt(s.weightFinal, 1), "g out"], [fmt(s.tempAvg, 1), "°C avg"], [String(s.seconds ?? "-"), "seconds"]]);
-  }).catch((e) => showError(e.message));
-}
-
-// ---------------------------------------------------------------------------
-// 3. Catalogue
-// ---------------------------------------------------------------------------
-
-// Apply the filters and sort order.
-function visibleShots() {
-  const minRating = Number($("min-rating").value);
-  const from = $("from").value;   // "" or "YYYY-MM-DD"
-  const to = $("to").value;
-
-  const shots = allShots.filter((s) => {
-    if (minRating > 0 && (s.rating == null || s.rating < minRating)) return false;
-    const day = ymd(s.created_at);
-    if (from && day < from) return false;   // "YYYY-MM-DD" strings sort like dates
-    if (to && day > to) return false;
-    return true;
-  });
-
-  const newestFirst = (a, b) => new Date(b.created_at) - new Date(a.created_at);
-  if (sortMode === "newest") shots.sort(newestFirst);
-  if (sortMode === "rating") {
-    // Best first; unrated shots go to the bottom; ties -> newest first.
-    shots.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || newestFirst(a, b));
-  }
-  return shots;
-}
-
-function renderCatalogue() {
-  const shots = visibleShots();
-  const filtersOn = $("min-rating").value !== "0" || $("from").value || $("to").value;
-  $("clear-filters").hidden = !filtersOn;
-
-  const empty = $("list-empty");
+  const empty = $("week-empty");
   if (allShots.length === 0) {
     empty.textContent = "No shots yet. Press the BOOT button on the board to record one, then reload this page.";
-  } else if (shots.length === 0) {
-    empty.textContent = "No shots match these filters. Lower the minimum rating, widen the dates, or click Clear.";
+  } else if (!days.some((d) => shotsOnDay(ymd(d)).length)) {
+    empty.textContent = "No pours this week. Use the arrows to see other weeks.";
   }
-  empty.hidden = shots.length > 0;
-
-  $("shot-list").replaceChildren(...shots.map((s) => {
-    const row = el("button", "shot-row");
-    row.type = "button";
-    row.dataset.id = s.id;   // lets closeDetail() find the row again after a redraw
-    row.addEventListener("click", () => openDetail(s.id, row));
-
-    const when = el("span", "when");
-    when.append(el("b", null, dayMonth(s.created_at)), " ", el("span", null, hhmm(s.created_at)));
-    const roast = s.date ? `Roasted ${dayMonth(parseYmd(s.date))}` : "Roast date not set";
-    const grind = s.grind != null ? ` · Grind ${s.grind}` : "";
-    row.append(when, el("span", "bean", s.bean || "Unknown bean"), ratingDots(s.rating, el("span", "dots")),
-               el("span", "meta", roast + grind), el("span", "arrow", "→"));
-    row.setAttribute("aria-label", `${dayMonth(s.created_at)} ${hhmm(s.created_at)}, ${s.bean || "unknown bean"}. Open shot.`);
-    const li = el("li");
-    li.append(row);
-    return li;
-  }));
+  empty.hidden = days.some((d) => shotsOnDay(ymd(d)).length > 0);
 }
 
 // ---------------------------------------------------------------------------
-// 4. Detail overlay
+// 3. Detail overlay
 // ---------------------------------------------------------------------------
 
 function openDetail(id, fromElement) {
@@ -541,6 +430,7 @@ function openDetail(id, fromElement) {
   showEditForm(false);
   $("save-status").textContent = "";
   fillDetailInfo(shot);
+  renderDayPours(shot);
   $("d-close").focus();
 
   destroyCharts();
@@ -571,27 +461,39 @@ function closeDetail() {
   $("detail").hidden = true;
   document.body.classList.remove("no-scroll");
   // Put keyboard focus back where it was. If saving redrew the page, the old
-  // element is gone, so use the shot's new catalogue row instead.
-  const target = lastFocus && document.contains(lastFocus)
-    ? lastFocus
-    : document.querySelector(`.shot-row[data-id="${id}"]`);
+  // element is gone, so find its redrawn twin (same kind, same data-id),
+  // falling back to anything showing this shot.
+  let target = lastFocus;
+  if (!target || !document.contains(target)) {
+    const kind = lastFocus && lastFocus.classList.contains("day") ? ".day" : ".card";
+    target = document.querySelector(`${kind}[data-id="${lastFocus?.dataset.id}"]`)
+          || document.querySelector(`[data-id="${id}"]`);
+  }
   if (target) target.focus();
+}
+
+// If the shot's day has more than one pour, show one pill per pour
+// ("19:40", "19:27") so you can switch between them without leaving.
+function renderDayPours(shot) {
+  const pours = shotsOnDay(ymd(shot.created_at));
+  const box = $("d-pours");
+  box.hidden = pours.length < 2;
+  box.replaceChildren(...pours.map((p) => {
+    const pill = el("button", "pill", `${hhmm(p.created_at)} · ${p.bean || "Unknown bean"}`);
+    pill.type = "button";
+    pill.setAttribute("aria-pressed", String(p.id === shot.id));
+    pill.addEventListener("click", () => { if (p.id !== detailId) openDetail(p.id, lastFocus); });
+    return pill;
+  }));
 }
 
 function fillDetailInfo(shot) {
   $("d-logged").textContent = `Logged ${weekday(shot.created_at)} at ${hhmm(shot.created_at)}`;
   $("d-date").textContent = dayMonth(shot.created_at);
   $("d-bean").textContent = shot.bean || "Unknown bean";
-  ratingDots(shot.rating, $("d-rating"));
   $("d-roast").textContent = shot.date ? dayMonthYear(parseYmd(shot.date)) : "Not set";
-  // Rested = days between roasting and pulling the shot.
-  if (shot.date) {
-    const days = Math.round((parseYmd(ymd(shot.created_at)) - parseYmd(shot.date)) / 86400000);
-    $("d-rested").textContent = `${days} day${days === 1 ? "" : "s"}`;
-  } else {
-    $("d-rested").textContent = "-";
-  }
   $("d-grind").textContent = shot.grind ?? "Not set";
+  $("d-rating-text").textContent = shot.rating ? `${shot.rating} / 5` : "Not rated";
   $("d-id").textContent = `#${shot.id}`;
   $("d-notes").textContent = shot.notes || "-";
 }
@@ -692,8 +594,8 @@ function renderCharts(readings, stats) {
           tooltip: {
             displayColors: false,
             backgroundColor: "rgba(20, 18, 17, 0.92)",
-            titleFont: { family: "Inter", weight: "500", size: 11 },
-            bodyFont: { family: "Inter", size: 11 },
+            titleFont: { family: "Inter", weight: "500", size: 13 },
+            bodyFont: { family: "Inter", size: 13 },
             callbacks: {
               title: (items) => `t = ${items[0].parsed.x.toFixed(1)} s`,
               label: (item) => `${series.label}: ${item.parsed.y.toFixed(series.unit === "g/s" ? 2 : 1)} ${series.unit}`,
@@ -704,17 +606,17 @@ function renderCharts(readings, stats) {
           x: {
             type: "linear", min: 0, max: Math.ceil(maxT),
             grid: { color: grid }, border: { display: false },
-            ticks: { display: isLast, color: tick, stepSize: 5, font: { family: "Inter", size: 10 }, callback: (v) => `${v}s` },
+            ticks: { display: isLast, color: tick, stepSize: 5, font: { family: "Inter", size: 12 }, callback: (v) => `${v}s` },
           },
           y: {
             min: yMin, max: yMax,
             grid: { color: grid }, border: { display: false },
-            ticks: { color: tick, font: { family: "Inter", size: 10 },
+            ticks: { color: tick, font: { family: "Inter", size: 12 },
                      callback: (v) => (Number.isInteger(v) ? v : v.toFixed(1)) },
             // Exactly three labels: bottom, middle, top (like the design).
             afterBuildTicks: (axis) => { axis.ticks = [yMin, (yMin + yMax) / 2, yMax].map((value) => ({ value })); },
             // Same y-axis width in every chart so the plots line up exactly.
-            afterFit: (axis) => { axis.width = 34; },
+            afterFit: (axis) => { axis.width = 38; },
           },
         },
       },
@@ -791,6 +693,7 @@ async function saveShot(event) {
     const shot = allShots.find((s) => s.id === detailId);
     Object.assign(shot, changes);
     fillDetailInfo(shot);
+    renderDayPours(shot);
     renderAll();
     showEditForm(false);
     $("save-status").textContent = "Saved.";
@@ -821,23 +724,6 @@ $("stack").addEventListener("touchend", (e) => {
 
 $("week-prev").addEventListener("click", () => { weekStart = addDays(weekStart, -7); renderWeek(); });
 $("week-next").addEventListener("click", () => { weekStart = addDays(weekStart, 7); renderWeek(); });
-
-for (const btn of document.querySelectorAll(".segmented button")) {
-  btn.addEventListener("click", () => {
-    sortMode = btn.dataset.sort;
-    document.querySelectorAll(".segmented button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-    renderCatalogue();
-  });
-}
-for (const id of ["min-rating", "from", "to"]) {
-  $(id).addEventListener("change", renderCatalogue);
-}
-$("clear-filters").addEventListener("click", () => {
-  $("min-rating").value = "0";
-  $("from").value = "";
-  $("to").value = "";
-  renderCatalogue();
-});
 
 $("d-close").addEventListener("click", closeDetail);
 $("d-edit").addEventListener("click", () => showEditForm(true));

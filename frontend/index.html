@@ -7,7 +7,6 @@
   <link rel="icon" href="data:,">  <!-- no favicon file; stops a 404 in the console -->
   <!-- Fonts from cdn.jsdelivr.net (Fontsource): Montserrat for the thin
        display headings, Inter for small text. -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/200.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/300.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/400.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/500.css">
@@ -49,59 +48,9 @@
           <button id="week-next" class="round dark" type="button" aria-label="Next week">&rarr;</button>
         </div>
       </div>
+      <!-- Click a day to open its latest pour. -->
       <div id="days" class="days"></div>
-
-      <div id="day-detail" class="day-detail">
-        <div>
-          <p id="day-logged" class="label"></p>
-          <h3 id="day-date" class="display medium"></h3>
-          <p id="day-bean" class="sub small-sub"></p>
-          <div id="day-pours" class="pills"></div>
-          <div class="day-actions">
-            <button id="day-open" class="link" type="button">View full trace</button>
-            <span id="day-rating" class="dots"></span>
-          </div>
-        </div>
-        <div id="day-stats" class="stats inline"></div>
-      </div>
-    </section>
-
-    <!-- ============ 3. CATALOGUE ============ -->
-    <section class="catalogue" aria-labelledby="cat-title">
-      <div class="row-between wrap">
-        <div>
-          <p class="label">All shots</p>
-          <h2 id="cat-title" class="display">Catalogue</h2>
-        </div>
-        <div class="toolbar">
-          <div class="segmented" role="group" aria-label="Sort">
-            <button type="button" data-sort="newest" aria-pressed="true">Newest</button>
-            <button type="button" data-sort="rating" aria-pressed="false">Best rated</button>
-          </div>
-          <label class="inline-field">
-            <span class="label">Min rating</span>
-            <select id="min-rating">
-              <option value="0">Any</option>
-              <option value="1">1+</option>
-              <option value="2">2+</option>
-              <option value="3">3+</option>
-              <option value="4">4+</option>
-              <option value="5">5</option>
-            </select>
-          </label>
-          <label class="inline-field">
-            <span class="label">From</span>
-            <input id="from" type="date">
-          </label>
-          <label class="inline-field">
-            <span class="label">To</span>
-            <input id="to" type="date">
-          </label>
-          <button id="clear-filters" class="link" type="button" hidden>Clear</button>
-        </div>
-      </div>
-      <ul id="shot-list" class="shot-list"></ul>
-      <p id="list-empty" class="empty" hidden></p>
+      <p id="week-empty" class="empty" hidden></p>
     </section>
   </div>
 
@@ -118,15 +67,16 @@
           <p id="d-logged" class="label"></p>
           <h2 id="d-date" class="display huge"></h2>
           <p id="d-bean" class="sub"></p>
-          <p id="d-rating" class="dots big"></p>
+          <!-- Only shown when that day has more than one pour: switch between them. -->
+          <div id="d-pours" class="pills" hidden></div>
           <hr>
 
           <!-- Read-only view -->
           <div id="d-view">
             <dl class="facts">
               <dt>Roast date</dt><dd id="d-roast"></dd>
-              <dt>Rested</dt><dd id="d-rested"></dd>
               <dt>Grind</dt><dd id="d-grind"></dd>
+              <dt>Rating</dt><dd id="d-rating-text"></dd>
               <dt>Shot</dt><dd id="d-id"></dd>
               <dt>Notes</dt><dd id="d-notes"></dd>
             </dl>
