@@ -5,7 +5,7 @@ const PARAMS = new URLSearchParams(location.search);
 const DEMO = PARAMS.has("demo");
 const DEMO_LIVE = DEMO && PARAMS.has("live");
 
-const HERO_COUNT = 5;  // real shots in the carousel
+const HERO_COUNT = 10;  // newest shots shown in the carousel
 const POLL_MS = 10000;
 const POLL_SLOW_MS = 30000;
 const FAILS_BEFORE_SLOW = 3;  // failed polls before backing off and showing "Offline"
@@ -488,6 +488,7 @@ function makeCard(shot) {
   body.append(top,
               el("div", "card-date", dayMonth(shot.created_at)),
               el("div", "card-title", shotTitle(shot)),
+              el("div", "card-rating", " "),
               el("div", "card-meta", " "));
 
   const photo = el("div", "photo");
@@ -504,14 +505,12 @@ function makeCard(shot) {
 }
 
 function fillCardMeta(card, shot) {
+  const rating = card.querySelector(".card-rating");
   const meta = card.querySelector(".card-meta");
   const show = () => {
-    if (isRecording(shot.id)) {
-      meta.replaceChildren(recordingLabel());
-      return;
-    }
-    const rating = el("span", "rating", shot.rating ? `Rated ${shot.rating} / 5` : "Not rated");
-    meta.replaceChildren(rating, el("span", "notes", notesText(shot) || "No notes"));
+    rating.replaceChildren(isRecording(shot.id) ? recordingLabel()
+                                                : (shot.rating ? `Rated ${shot.rating} / 5` : "Not rated"));
+    meta.replaceChildren(el("span", "notes", notesText(shot) || "No notes"));
   };
   show();
   getReadings(shot).then(show).catch(() => {});
