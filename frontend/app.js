@@ -445,8 +445,8 @@ function recentShots() {
   return allShots.slice(0, HERO_COUNT);
 }
 
-// TODO: show the drink name (Latte, Cappuccino...) once the board sends it.
-const shotTitle = (shot) => shot.bean || "Unknown bean";
+// Card title: the drink, else the bean (older shots have no drink).
+const shotTitle = (shot) => shot.drink || shot.bean || "Unknown bean";
 
 const notesText = (shot) => (typeof shot.notes === "string" && shot.notes.trim().toLowerCase() === "simulated" ? "SIMULATED" : shot.notes);
 
@@ -768,6 +768,7 @@ function fillDetailInfo(shot) {
   $("d-photo").src = photoUrl(shot.id);
   $("d-date").textContent = dayMonth(shot.created_at);
   $("d-bean").textContent = shotTitle(shot);
+  $("d-bean-fact").textContent = shot.bean || "Not set";
   $("d-roast").textContent = shot.date ? dayMonthYear(parseYmd(shot.date)) : "Not set";
   $("d-grind").textContent = shot.grind ?? "Not set";
   $("d-rating-text").textContent = shot.rating ? `${shot.rating} / 5` : "Not rated";
@@ -1142,18 +1143,22 @@ function showEditForm() {
 
   const form = el("form", "edit-form");
   form.id = "edit-form";
+  const drink = input("f-drink", "text", { maxlength: "100" });
   const bean = input("f-bean", "text", { maxlength: "200" });
   const date = input("f-date", "date");
   const grind = input("f-grind", "number", { step: "0.1", min: "0", max: "1000" });
   const rating = el("select");
   rating.id = "f-rating";
-  for (const [value, text] of [["", "Not rated"], ["5", "5 - excellent"], ["4", "4 - good"],
-                               ["3", "3 - okay"], ["2", "2 - poor"], ["1", "1 - bad"]]) {
+  const words = { 5: "excellent", 4: "good", 3: "okay", 2: "poor", 1: "bad" };
+  const choices = [["", "Not rated"]];
+  for (let n = 5; n >= 1; n -= 0.5) choices.push([String(n), words[n] ? `${n} - ${words[n]}` : String(n)]);
+  for (const [value, text] of choices) {
     const o = el("option", null, text);
     o.value = value;
     rating.append(o);
   }
   const notes = input("f-notes", "textarea", { rows: "3", maxlength: "2000" });
+  drink.value = shot.drink ?? "";
   bean.value = shot.bean ?? "";
   date.value = shot.date ?? "";
   grind.value = shot.grind ?? "";
@@ -1169,12 +1174,12 @@ function showEditForm() {
   cancel.addEventListener("click", () => { renderEditControls(); $("d-edit")?.focus(); });
   actions.append(save, cancel);
 
-  form.append(field("Bean", bean), field("Roast date", date), field("Grind", grind),
+  form.append(field("Drink", drink), field("Bean", bean), field("Roast date", date), field("Grind", grind),
               field("Rating", rating), field("Notes", notes, true), actions);
   form.addEventListener("submit", saveShot);
   $("d-view").hidden = true;
   $("d-view").after(form);
-  bean.focus();
+  drink.focus();
 }
 
 async function saveShot(event) {
@@ -1184,6 +1189,7 @@ async function saveShot(event) {
 
   const orNull = (v) => (v.trim() === "" ? null : v.trim());
   const changes = {
+    drink: orNull($("f-drink").value),
     bean: orNull($("f-bean").value),
     date: orNull($("f-date").value),
     grind: $("f-grind").value === "" ? null : Number($("f-grind").value),
@@ -1196,7 +1202,7 @@ async function saveShot(event) {
     const saved = await source.updateShot(id, changes);
     const shot = allShots.find((s) => s.id === id);
     Object.assign(shot, changes, saved && typeof saved === "object" ? {
-      bean: saved.bean, date: saved.date, grind: saved.grind, rating: saved.rating, notes: saved.notes,
+      drink: saved.drink, bean: saved.bean, date: saved.date, grind: saved.grind, rating: saved.rating, notes: saved.notes,
     } : {});
     rebuildDayIndex();
     renderAll();

@@ -18,8 +18,9 @@ for reference only. Run the other files by hand in the **SQL Editor**.
 |--------------|---------|
 | `id`         | Shot number. |
 | `created_at` | Upload time. |
-| `bean`       | Card title. `SIMULATED` from the board for now; to become the drink name. |
-| `rating`     | 1–5, set by the owner. |
+| `drink`      | Card title (Latte, Cappuccino...). Empty on board shots for now. |
+| `bean`       | Bean. `SIMULATED` from the board for now; the title when there's no drink. |
+| `rating`     | 1–5 in half steps, set by the owner. |
 | `date`       | Roast date. |
 | `notes`      | Tasting notes. `SIMULATED` from the board. |
 | `grind`      | Grinder setting. |
@@ -33,8 +34,8 @@ for reference only. Run the other files by hand in the **SQL Editor**.
 | Who | Signs in as | Allowed |
 |-----|-------------|---------|
 | Anyone | publishable key only | Read shots and readings. |
-| The board | device user (`device` role) | Add shots (`bean`, `notes`) and readings for shots under 15 minutes old. |
-| Owner | owner user (`owner` role) | Edit `bean`, `date`, `grind`, `rating`, `notes`. |
+| The board | device user (`device` role) | Add shots (`bean`, `notes`, `drink`) and readings for shots under 15 minutes old. |
+| Owner | owner user (`owner` role) | Edit `drink`, `bean`, `date`, `grind`, `rating`, `notes`. |
 
 The role is `brewos_role` in each user's `app_metadata`, which users can't
 change themselves. Nobody can delete through the API.

@@ -4,7 +4,7 @@ Plain static site: no framework, no build step, relative links only (so it
 works under `/brewOS/` on Pages).
 
 - **Carousel:** the 5 latest shots, two cards at a time, padded with empty
-  cards. Card title is `bean` (to become the drink name).
+  cards. Card title is the drink, or the bean if there's none.
 - **Week view:** a tile per day; opening one shows that day's pours as buttons
   (labelled with their logged time).
 - **Shot view:** pressure, temperature, weight and flow charts, plus a data

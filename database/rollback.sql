@@ -18,6 +18,9 @@ grant select, insert, update on table public.shots    to anon;
 grant select, insert         on table public.readings to anon;
 
 -- rating_range predates lockdown.sql and stays.
+-- The drink column and decimal rating stay (no data is lost).
+alter table public.shots    drop constraint if exists shots_drink_length;
+alter table public.shots    drop constraint if exists shots_rating_half;
 alter table public.shots    drop constraint if exists shots_bean_length;
 alter table public.shots    drop constraint if exists shots_notes_length;
 alter table public.shots    drop constraint if exists shots_grind_range;

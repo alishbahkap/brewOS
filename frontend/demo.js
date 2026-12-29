@@ -49,6 +49,7 @@ const BrewDemo = (() => {
       return {
         id: 112 - i,
         created_at: d.toISOString(),
+        drink: ["Latte", "Cappuccino", "Flat white", "Espresso"][i % 4],
         bean: BEANS[bean],
         rating,
         date: roast ? roast.toISOString().slice(0, 10) : null,

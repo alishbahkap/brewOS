@@ -3,6 +3,10 @@
 
 begin;
 
+-- Drink is the card title; ratings allow halves.
+alter table public.shots add column if not exists drink text;
+alter table public.shots alter column rating type numeric(2,1);
+
 alter table public.shots    enable row level security;
 alter table public.readings enable row level security;
 
@@ -13,12 +17,12 @@ grant select on table public.shots    to anon, authenticated;
 grant select on table public.readings to anon, authenticated;
 
 -- Column grants limit what each write can touch.
-grant insert (bean, notes) on table public.shots to authenticated;
+grant insert (bean, notes, drink) on table public.shots to authenticated;
 
 grant insert (shot_id, t_ms, temp_c, pressure_bar, weight_g) on table public.readings to authenticated;
 
 -- "date" is quoted because it is also a type name.
-grant update (bean, "date", grind, rating, notes) on table public.shots to authenticated;
+grant update (drink, bean, "date", grind, rating, notes) on table public.shots to authenticated;
 
 drop policy if exists "brewos: anyone can read shots" on public.shots;
 create policy "brewos: anyone can read shots"
@@ -64,6 +68,12 @@ alter table public.shots drop constraint if exists shots_bean_length;
 alter table public.shots add  constraint shots_bean_length  check (char_length(bean)  <= 200);
 alter table public.shots drop constraint if exists shots_notes_length;
 alter table public.shots add  constraint shots_notes_length check (char_length(notes) <= 2000);
+
+alter table public.shots drop constraint if exists shots_drink_length;
+alter table public.shots add  constraint shots_drink_length check (char_length(drink) <= 100);
+
+alter table public.shots drop constraint if exists shots_rating_half;
+alter table public.shots add  constraint shots_rating_half  check (rating * 2 = round(rating * 2));
 
 alter table public.shots drop constraint if exists shots_grind_range;
 alter table public.shots add  constraint shots_grind_range  check (grind >= 0 and grind <= 1000);
