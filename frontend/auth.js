@@ -1,60 +1,35 @@
-// auth.js - owner sign-in for the brewOS dashboard (Supabase Auth).
-//
-// Visitors can only read. The owner signs in with email + password; Supabase
-// answers with two tokens:
-//   access_token   a short-lived pass (about 1 hour) sent with edits as
-//                  "Authorization: Bearer <access_token>"
-//   refresh_token  used once to get a new pair before the access token expires
-//
-// Rules this file sticks to:
-//   - The password is sent in exactly one request (the sign-in) and is never
-//     stored or logged.
-//   - The tokens live in sessionStorage only: they disappear when the tab is
-//     closed. Every storage call is wrapped in try/catch, because storage can
-//     be switched off (private windows, strict browser settings).
-//   - The publishable key only ever goes in the "apikey" header. The Bearer
-//     header only ever carries the signed-in user's access_token.
-//
-// Endpoints (all on SUPABASE_URL, all with the "apikey" header):
-//   POST /auth/v1/token?grant_type=password       { email, password }
-//   POST /auth/v1/token?grant_type=refresh_token  { refresh_token }
-//   POST /auth/v1/logout                          (Bearer access_token)
-
 "use strict";
 
+// Owner sign-in. Tokens live in sessionStorage only (gone when the tab closes); the password is never stored.
 const BrewAuth = (() => {
   const STORAGE_KEY = "brewos.session";
-  const REFRESH_EARLY_MS = 60 * 1000;     // refresh 1 minute before the token expires
-  const RETRY_MS = 30 * 1000;             // refresh failed on the network: try again in 30 s
+  const REFRESH_EARLY_MS = 60 * 1000;
+  const RETRY_MS = 30 * 1000;  // retry a refresh that failed on the network
 
-  let session = null;                     // { access_token, refresh_token, expires_at (ms) }
+  let session = null;
   let refreshTimer = null;
-  let refreshing = null;                  // Promise while a refresh is under way
+  let refreshing = null;  // in-flight refresh, shared so it only runs once
   const listeners = [];
 
-  // ---- sessionStorage, never allowed to throw ------------------------------
   function readStored() {
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY);
       const s = raw ? JSON.parse(raw) : null;
       if (s && typeof s.access_token === "string" && typeof s.refresh_token === "string"
           && Number.isFinite(s.expires_at)) return s;
-    } catch (e) { /* storage blocked or corrupt: treat as signed out */ }
+    } catch (e) {}
     return null;
   }
   function writeStored(s) {
-    try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch (e) { /* tokens then only last until reload */ }
+    try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch (e) {}
   }
   function clearStored() {
-    try { sessionStorage.removeItem(STORAGE_KEY); } catch (e) { /* nothing to clear */ }
+    try { sessionStorage.removeItem(STORAGE_KEY); } catch (e) {}
   }
 
-  // ---- talking to Supabase Auth --------------------------------------------
-  // Returns the parsed JSON reply. Throws an Error whose .status is the HTTP
-  // status (0 = network problem). The request body is never logged.
   async function authRequest(path, body, accessToken) {
     const headers = { apikey: SUPABASE_KEY, "Content-Type": "application/json" };
-    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;   // user JWT only
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     let res;
     try {
       res = await fetch(`${SUPABASE_URL}/auth/v1/${path}`, {
@@ -67,7 +42,7 @@ const BrewAuth = (() => {
       throw err;
     }
     let data = null;
-    try { data = await res.json(); } catch (e) { /* empty or not JSON */ }
+    try { data = await res.json(); } catch (e) {}
     if (!res.ok) {
       const err = new Error(res.status === 400 || res.status === 401 ? "Wrong email or password."
         : res.status === 429 ? "Too many attempts. Wait a minute and try again."
@@ -78,7 +53,6 @@ const BrewAuth = (() => {
     return data;
   }
 
-  // Keep what we need from a token reply (not the user profile, not the email).
   function sessionFrom(data) {
     if (!data || typeof data.access_token !== "string" || typeof data.refresh_token !== "string") {
       const err = new Error("Supabase sent an unexpected reply.");
@@ -102,7 +76,6 @@ const BrewAuth = (() => {
     }
   }
 
-  // ---- refreshing before expiry --------------------------------------------
   function scheduleRefresh(delay) {
     clearTimeout(refreshTimer);
     if (!session) return;
@@ -117,11 +90,10 @@ const BrewAuth = (() => {
     refreshing = authRequest("token?grant_type=refresh_token", { refresh_token: token })
       .then((data) => { setSession(sessionFrom(data)); })
       .catch((e) => {
+        // Network or server trouble: keep the session while the token is still valid.
         if (e.status === 0 || e.status >= 500) {
-          // Network or server trouble: keep the session while it's still valid.
           if (session && session.expires_at > Date.now()) { scheduleRefresh(RETRY_MS); throw e; }
         }
-        // Refresh token rejected (or the session ran out while offline).
         endSession("Session expired, sign in again.");
         throw e;
       })
@@ -129,7 +101,7 @@ const BrewAuth = (() => {
     return refreshing;
   }
 
-  // A tab that was asleep may have missed its refresh timer.
+  // Timers pause in background tabs, so check again on return.
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && session && session.expires_at - Date.now() < REFRESH_EARLY_MS) {
       refresh().catch(() => {});
@@ -144,7 +116,6 @@ const BrewAuth = (() => {
     if (wasSignedIn) notify(reason);
   }
 
-  // ---- public API ----------------------------------------------------------
   const isSignedIn = () => session != null;
 
   async function signIn(email, password) {
@@ -153,24 +124,19 @@ const BrewAuth = (() => {
     notify("signed-in");
   }
 
-  // Sign out: forget the tokens here, and ask Supabase to revoke the refresh
-  // token (best effort; signing out works even if that request fails).
   function signOut(reason) {
     const token = session?.access_token;
     endSession(reason || "signed-out");
     if (token) authRequest("logout", null, token).catch(() => {});
   }
 
-  // A valid access token, refreshed first if it's about to expire.
   async function accessToken() {
     if (!session) throw new Error("Not signed in.");
     if (session.expires_at - Date.now() < REFRESH_EARLY_MS) await refresh();
     return session.access_token;
   }
 
-  // The "brewos_role" label in the token ("owner", "device" or null), set by
-  // database/roles.sql. Only used to decide what to SHOW: the database checks
-  // the same label itself before accepting any edit.
+  // brewos_role from the JWT, for the UI only; the database enforces the real check.
   function role() {
     if (!session) return null;
     try {
@@ -185,7 +151,6 @@ const BrewAuth = (() => {
 
   function onChange(fn) { listeners.push(fn); }
 
-  // Pick up a session from earlier in this tab (e.g. after a reload).
   function init() {
     const stored = readStored();
     if (!stored) return;

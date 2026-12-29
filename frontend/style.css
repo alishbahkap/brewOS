@@ -1,32 +1,29 @@
-/* brewOS dashboard - near-white page with dark trace cards.
-   Display type: Montserrat (thin). Small text and labels: Inter. */
-
 :root {
-  --paper:      #fdfdfc;   /* page background: almost pure white */
-  --ink:        #0d0d0d;   /* main text, solid buttons */
-  --muted:      #4a4641;   /* labels, secondary text (dark enough to read easily) */
-  --line:       #e2e0dc;   /* hairlines */
-  --chip:       #f1f0ee;   /* light buttons, empty day tiles */
+  --paper:      #fdfdfc;
+  --ink:        #0d0d0d;
+  --muted:      #4a4641;
+  --line:       #e2e0dc;
+  --chip:       #f1f0ee;
 
-  --card:       #2b2826;   /* dark cards */
+  --card:       #2b2826;
   --card-ink:   #ffffff;
-  --card-muted: #d4cdc4;   /* secondary text on dark cards */
+  --card-muted: #d4cdc4;
   --card-line:  rgba(255, 255, 255, 0.1);
-  --trace-bg:   linear-gradient(160deg, #24180f 0%, #4a2f1c 100%);   /* brown inset behind mini traces */
+  --trace-bg:   linear-gradient(160deg, #24180f 0%, #4a2f1c 100%);
 
-  /* Series colours (on the dark card). Each chart is labelled by name too,
-     so colour is never the only way to tell them apart. */
-  --pressure:   #e0a24e;   /* amber */
-  --temp:       #c9c3ba;   /* warm grey */
-  --weight:     #efe7da;   /* crema */
-  --flow:       #9fb2cc;   /* slate blue */
+  /* Chart series colors. */
+  --pressure:   #e0a24e;
+  --temp:       #c9c3ba;
+  --weight:     #efe7da;
+  --flow:       #9fb2cc;
 
   --display: "Montserrat", "Segoe UI", system-ui, sans-serif;
   --text:    "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; }
-/* The hidden attribute must win over display rules like ".edit-form { display: grid }". */
+
+/* Keep the hidden attribute working on elements that set display. */
 [hidden] { display: none !important; }
 
 body {
@@ -36,7 +33,7 @@ body {
   font: 16px/1.55 var(--text);
   -webkit-font-smoothing: antialiased;
 }
-body.no-scroll { overflow: hidden; }   /* while the detail overlay is open */
+body.no-scroll { overflow: hidden; }
 
 h1, h2, h3, p { margin: 0; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
@@ -44,7 +41,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .page { max-width: 1160px; margin: 0 auto; padding: 36px 48px 90px; }
 
-/* ---------- type ---------- */
 .brand { font: 500 14px/1 var(--text); letter-spacing: 0.28em; }
 .label {
   font: 500 12px/1.4 var(--text);
@@ -59,7 +55,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .small { font-size: 14px; }
 .muted { color: var(--muted); }
 
-/* ---------- buttons ---------- */
 .round {
   width: 50px; height: 50px;
   border-radius: 50%;
@@ -88,7 +83,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .pager { display: flex; align-items: center; gap: 14px; }
 .row-between { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
 
-/* ---------- error banner ---------- */
 .banner {
   margin: 20px 0 0;
   padding: 14px 18px;
@@ -100,26 +94,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .empty { color: var(--muted); padding: 32px 0 0; text-align: center; }
 
-/* ================= 1. HERO ================= */
 .hero { margin-top: 56px; }
 .hero .label + .display { margin-top: 10px; }
 
-/* Carousel: a sideways-scrolling row (swipe on touch screens and
-   trackpads, drag with the mouse, or use the arrows). Cards snap into place.
-   --per = how many whole cards fit; --peek = how much of the next card shows. */
 .carousel {
-  --per: 2;
+  --per: 2;      /* cards fully in view */
   --gap: 24px;
-  --peek: 72px;
-  --fade: 64px;
+  --peek: 72px;  /* slice of the next card, hinting it scrolls */
+  --fade: 64px;  /* edge fade width when more cards lie that way */
   margin-top: 34px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   scroll-behavior: smooth;
-  scrollbar-width: none;            /* no scrollbar: swipe or use the arrows */
-  padding: 8px 0 34px;              /* room for the cards' shadows */
-  /* Soft fade at an edge where more cards are hidden (classes set by app.js). */
+  scrollbar-width: none;
+  padding: 8px 0 34px;
+
+  /* Edge fades: set by the .more-left / .more-right classes. */
   --fade-left: 0px;
   --fade-right: 0px;
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent 100%);
@@ -132,7 +123,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .carousel.dragging .card { pointer-events: none; }
 .track { display: flex; gap: var(--gap); }
 
-/* One shot: a landscape card, details on the left, photo on the right. */
 .card {
   flex: 0 0 calc((100% - var(--per) * var(--gap) - var(--peek)) / var(--per));
   scroll-snap-align: start;
@@ -157,7 +147,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .card .label { color: var(--card-muted); font-size: 11px; }
 .card .card-date { font: 300 34px/1.1 var(--display); margin-top: 10px; }
 .card .card-title { font-size: 16px; font-weight: 500; margin-top: 8px; overflow-wrap: anywhere; }
-/* Bottom: rating on its own line, then the notes (at most 2 lines). */
+
 .card .card-meta { margin-top: auto; font-size: 14px; line-height: 1.45; color: var(--card-muted); }
 .card .card-meta .rating { display: block; color: var(--card-ink); font-weight: 500; margin-bottom: 2px; }
 .card .card-meta .notes {
@@ -167,12 +157,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .card .photo { border-radius: 12px; overflow: hidden; background: #3a2a1e; }
 .card .photo img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 
-/* A new shot fades in at the front. */
 .card.arriving { animation: card-in 0.45s ease both; }
-/* (No sideways movement or scaling: the carousel snaps to card edges.) */
+
+/* No horizontal transform: it would shift the scroll-snap position. */
 @keyframes card-in { from { opacity: 0; transform: translateY(10px); } }
 
-/* Placeholder when there are only a few shots. */
 .card.empty-card {
   display: grid; place-items: center;
   grid-template-columns: 1fr;
@@ -182,12 +171,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-size: 14px;
 }
 
-/* Arrows, counter and hint under the carousel. */
 .hero-pager { margin-top: 4px; flex-wrap: wrap; }
 
 svg.trace { width: 100%; height: 100%; display: block; }
 
-/* ================= 2. WEEK VIEW ================= */
 .week { margin-top: 150px; }
 .days {
   display: grid;
@@ -204,7 +191,7 @@ svg.trace { width: 100%; height: 100%; display: block; }
   padding: 9px 10px;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  grid-template-columns: minmax(0, 1fr);   /* long bean names can't widen the tile */
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   text-align: left;
   font-size: 13px;
@@ -212,7 +199,7 @@ svg.trace { width: 100%; height: 100%; display: block; }
 .day .top { display: flex; justify-content: space-between; align-items: baseline; }
 .day .dow { font: 500 11px/1 var(--text); letter-spacing: 0.12em; text-transform: uppercase; }
 .day .num { font: 300 20px/1 var(--display); }
-/* Bean name, and "2 pours" on its own line underneath. */
+
 .day .bottom { display: flex; flex-direction: column; line-height: 1.3; }
 .day .bottom span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day .bottom span:last-child { font-size: 12px; }
@@ -224,7 +211,6 @@ svg.trace { width: 100%; height: 100%; display: block; }
 .day .mini { border-radius: 5px; background: var(--trace-bg); margin: 6px 0; overflow: hidden; }
 .day:disabled { cursor: default; }
 
-/* ---------- pills (pours of the same day, in the detail view) ---------- */
 .pours-box { margin-top: 18px; }
 .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .pill {
@@ -233,13 +219,11 @@ svg.trace { width: 100%; height: 100%; display: block; }
 }
 .pill[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 
-/* ---------- headline numbers ---------- */
 .stats { display: grid; gap: 24px 44px; }
 .stats.grid { grid-template-columns: repeat(3, max-content); margin: 30px 0; }
 .stat .value { font: 300 36px/1 var(--display); }
 .stat .unit { font-size: 13px; color: var(--muted); margin-top: 6px; }
 
-/* ================= 3. DETAIL OVERLAY ================= */
 .detail {
   position: fixed; inset: 0;
   background: var(--paper);
@@ -257,7 +241,7 @@ svg.trace { width: 100%; height: 100%; display: block; }
 }
 .detail-info { padding-top: 24px; }
 .detail-info hr { margin: 28px 0 26px; }
-/* Date + title on the left, the shot's photo on the right. */
+
 .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .detail-head .display.huge { font-size: 84px; }
 .detail-photo {
@@ -295,7 +279,7 @@ svg.trace { width: 100%; height: 100%; display: block; }
 .chart-head .label { color: var(--card-muted); }
 .chart-head .summary { font-size: 15px; color: var(--card-ink); }
 .chart-box { position: relative; height: 108px; }
-.chart-box.last { height: 130px; }   /* room for the time labels */
+.chart-box.last { height: 130px; }
 .empty.dark { color: var(--card-muted); }
 
 .data-table { margin-top: 14px; }
@@ -305,7 +289,6 @@ table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-nu
 th, td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--card-line); }
 th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); font-weight: 500; }
 
-/* ---------- "Recording..." (readings still arriving from the board) ---------- */
 .recording { display: inline-flex; align-items: center; gap: 6px; }
 .rec-dot {
   width: 7px; height: 7px; border-radius: 50%;
@@ -315,7 +298,6 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
 @keyframes rec-pulse { 50% { opacity: 0.3; } }
 .day .mini.is-recording { display: grid; place-items: center; font-size: 12px; color: var(--card-ink); }
 
-/* ---------- footer ---------- */
 .site-footer {
   margin-top: 90px;
   padding-top: 18px;
@@ -328,7 +310,6 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
 .live[data-state="offline"] .live-dot { background: #a8a29b; }
 .live[data-state^="demo"] .live-dot { background: var(--pressure); }
 
-/* Owner sign in / Signed in · Sign out: small and quiet. */
 .footer-auth { display: inline-flex; align-items: center; gap: 6px; }
 .link.quiet {
   color: var(--muted); border-bottom-color: currentColor; border-bottom-width: 1px;
@@ -336,13 +317,11 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
 }
 .link.quiet:hover, .link.quiet:focus-visible { color: var(--ink); }
 
-/* "Edit details" + "Saved." under a shot's facts (owner only). */
 .edit-controls { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px 20px; margin-top: 26px; }
-/* Photo for this shot: thumbnail + Upload / Remove (owner only). */
+
 .photo-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-top: 22px; }
 .photo-controls .thumb { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; background: #3a2a1e; }
 
-/* ---------- sign-in dialog ---------- */
 .signin {
   border: 0; border-radius: 18px; padding: 30px 28px 26px;
   width: min(380px, calc(100vw - 32px));
@@ -359,7 +338,6 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
 }
 .signin-error { margin: 0; min-height: 1.4em; font-size: 14px; color: #b42318; }
 
-/* ---------- toast ("New shot") ---------- */
 .toast {
   position: fixed; left: 50%; bottom: 24px; z-index: 200;
   transform: translate(-50%, 12px);
@@ -374,7 +352,6 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-/* ================= responsive ================= */
 @media (max-width: 860px) {
   .page, .detail-inner { padding: 24px 18px 64px; }
   .display { font-size: 52px; }
@@ -384,7 +361,7 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
   .carousel { --per: 1; --gap: 16px; --peek: 64px; --fade: 40px; }
 
   .week { margin-top: 110px; }
-  .week .display { font-size: 38px; white-space: nowrap; }   /* fits next to the arrows */
+  .week .display { font-size: 38px; white-space: nowrap; }
   .days { display: flex; overflow-x: auto; padding: 4px 4px 8px; scroll-snap-type: x mandatory; }
   .day { flex: 0 0 132px; scroll-snap-align: start; }
 

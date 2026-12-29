@@ -1,11 +1,6 @@
-# Default settings used when sdkconfig is generated (sdkconfig itself is
-# gitignored). Change these with `idf.py menuconfig` or by editing this file
-# and deleting sdkconfig.
-
-# app_main() does HTTPS. A TLS handshake needs more stack than the default
-# 3584 bytes, so give the main task 8 KB.
+# TLS + JSON need more than the default main task stack.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
-# Trust the common root certificates (enough for Supabase).
+# Root CA bundle, used to verify Supabase over HTTPS.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y

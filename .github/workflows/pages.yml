@@ -1,27 +1,19 @@
-# Publishes the dashboard (the frontend/ folder) to GitHub Pages.
-# See HOSTING.md for the one-time setup.
-#
-# Runs when something in frontend/ or scripts/ (or this file) changes on
-# main, or by hand from the Actions tab ("Run workflow").
 name: Deploy dashboard to GitHub Pages
 
 on:
   push:
     branches: [main]
-    paths:
+    paths:  # only redeploy when the site can have changed
       - "frontend/**"
       - "scripts/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
-# Only what's needed: read the code, publish to Pages, and prove to Pages
-# that this workflow is allowed to (id-token).
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# One deploy at a time. A newer run waits; a running deploy isn't cut off.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -38,8 +30,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # config.js isn't in the repo (it's gitignored): build it from the
-      # repository secrets. The script refuses secret keys and bad URLs.
+      # config.js is gitignored, so it is built here from the repo secrets.
       - name: Write frontend/config.js
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -52,7 +43,7 @@ jobs:
       - name: Upload the site
         uses: actions/upload-pages-artifact@v5
         with:
-          path: frontend
+          path: frontend  # the site is just this folder
 
       - name: Deploy
         id: deployment

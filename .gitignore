@@ -1,14 +1,12 @@
-# ESP-IDF build output and generated config
 build/
 sdkconfig
 sdkconfig.old
 managed_components/
 
-# Real secrets / config (only the *.example.* files are committed)
+# Real credentials; only the *.example files are committed.
 secrets.h
 config.js
 
-# Editor / OS / Python clutter
 .vscode/
 __pycache__/
 .DS_Store

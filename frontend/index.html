@@ -2,41 +2,30 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <!-- Content Security Policy: the browser only loads code, styles, fonts and
-       images from this site and cdn.jsdelivr.net, and only talks to Supabase.
-       If anyone ever got HTML into the page, it still couldn't run scripts
-       from elsewhere or send data anywhere else.
-       Note: frame-ancestors (stop other sites showing this page in a frame)
-       can't be set from a <meta> tag, only as an HTTP header, which GitHub
-       Pages doesn't let us set. -->
+  <!-- Pages can't send headers, so the CSP is set here (frame-ancestors can't be, via meta). -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data: https://*.supabase.co; connect-src https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <!-- Don't tell other sites which page a visitor came from. -->
+
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>brewOS - shot log</title>
-  <link rel="icon" href="data:,">  <!-- no favicon file; stops a 404 in the console -->
-  <!-- Fonts from cdn.jsdelivr.net (Fontsource): Montserrat for the thin
-       display headings, Inter for small text. -->
+  <link rel="icon" href="data:,">  <!-- no favicon request -->
+
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/300.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/400.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/500.css">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <div class="page">
     <header class="brand">BREWOS_</header>
 
-    <!-- Problems loading data (missing config, network, permissions) show here. -->
     <div id="error" class="banner" role="alert" hidden></div>
 
-    <!-- ============ 1. HERO: most recent shots in a swipeable carousel ============ -->
     <section class="hero" aria-labelledby="hero-date">
       <p class="label">Last logged</p>
       <h1 id="hero-date" class="display">&nbsp;</h1>
       <p id="hero-bean" class="sub"></p>
 
-      <!-- Two cards at a time; swipe (or drag, or use the arrows) to see more.
-           The edges fade where there are more cards to scroll to. -->
       <div id="carousel" class="carousel" aria-label="Recent pours">
         <div id="stack" class="track"></div>
       </div>
@@ -47,7 +36,6 @@
       </div>
     </section>
 
-    <!-- ============ 2. WEEK VIEW ============ -->
     <section class="week" aria-labelledby="week-range">
       <div class="row-between">
         <div>
@@ -59,25 +47,22 @@
           <button id="week-next" class="round dark" type="button" aria-label="Next week">&rarr;</button>
         </div>
       </div>
-      <!-- Click a day to open its latest pour. -->
+
       <div id="days" class="days"></div>
       <p id="week-empty" class="empty" hidden></p>
     </section>
 
     <footer class="site-footer">
-      <!-- "Live" while new shots are being checked for, "Offline" when that keeps failing. -->
       <span id="live" class="live"><span class="live-dot" aria-hidden="true"></span><span id="live-text">Live</span></span>
-      <!-- "Owner sign in", or "Signed in · Sign out" (filled in by app.js; empty in demo mode). -->
+
       <span id="auth" class="footer-auth"></span>
     </footer>
   </div>
 
-  <!-- "New shot" message; screen readers announce it politely. -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <!-- Owner sign-in. method="dialog" means that even if the script failed,
-       submitting could never send the password anywhere. -->
   <dialog id="signin" class="signin" aria-labelledby="signin-title">
+    <!-- method="dialog": the form never submits anywhere, even if the script fails. -->
     <form id="signin-form" method="dialog">
       <h2 id="signin-title" class="display">Owner sign in</h2>
       <label><span class="label">Email</span><input id="signin-email" type="email" autocomplete="username" required></label>
@@ -90,7 +75,6 @@
     </form>
   </dialog>
 
-  <!-- ============ 4. SHOT DETAIL (full-screen overlay) ============ -->
   <div id="detail" class="detail" role="dialog" aria-modal="true" aria-labelledby="d-date" hidden>
     <div class="detail-inner">
       <header class="detail-top">
@@ -106,19 +90,16 @@
               <h2 id="d-date" class="display huge"></h2>
               <p id="d-bean" class="sub"></p>
             </div>
-            <!-- The shot's photo (the same one as on its card). -->
+
             <img id="d-photo" class="detail-photo" alt="">
           </div>
-          <!-- Only when the shot was opened from the week view and that day has
-               more than one pour: one button per pour, labelled with the time
-               it was logged; click to switch. -->
+
           <div id="d-pours-box" class="pours-box" hidden>
             <p id="d-pours-label" class="label"></p>
             <div id="d-pours" class="pills"></div>
           </div>
           <hr>
 
-          <!-- Read-only view -->
           <div id="d-view">
             <dl class="facts">
               <dt>Roast date</dt><dd id="d-roast"></dd>
@@ -128,12 +109,9 @@
               <dt>Notes</dt><dd id="d-notes"></dd>
             </dl>
             <div id="d-stats" class="stats grid"></div>
-            <!-- The edit button and form are added by app.js only
-                 when the owner is signed in. Visitors never get them. -->
           </div>
         </div>
 
-        <!-- Dark card with one small chart per sensor -->
         <div class="trace-card">
           <p class="label light">Shot trace</p>
           <div id="charts" class="charts"></div>
@@ -152,18 +130,14 @@
     </div>
   </div>
 
-  <!-- Chart.js from a CDN: no build tools needed. -->
-  <!-- integrity = fingerprint of this exact file: if the CDN ever served a
-       changed copy, the browser would refuse to run it. -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"
           integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC"
           crossorigin="anonymous"></script>
-  <!-- config.js is gitignored; copy config.example.js to create it. -->
+
+  <!-- Gitignored; written by scripts/make-config.js. -->
   <script src="config.js"></script>
-  <!-- Fake data for ?demo (only used when the URL has ?demo). -->
-  <script src="demo.js?v=12"></script>
-  <!-- Owner sign-in (Supabase Auth). -->
-  <script src="auth.js?v=12"></script>
-  <script src="app.js?v=12"></script>
+  <script src="demo.js?v=13"></script>
+  <script src="auth.js?v=13"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

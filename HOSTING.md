@@ -1,96 +1,41 @@
-# Putting the dashboard online (GitHub Pages)
+# Hosting (GitHub Pages)
 
-GitHub hosts the dashboard for free at:
+Site: https://alishbahkap.github.io/brewOS/
 
-**https://alishbahkap.github.io/brewOS/**
+[`pages.yml`](.github/workflows/pages.yml) builds `config.js` from two
+repository secrets and publishes `frontend/`. It runs on every push to `main`
+that touches `frontend/`, `scripts/` or the workflow, and can be run by hand
+from the Actions tab.
 
-A GitHub Actions workflow ([`.github/workflows/pages.yml`](.github/workflows/pages.yml))
-builds `config.js` from two repository secrets and publishes the `frontend/`
-folder. After the one-time setup below, every push to `main` that changes
-`frontend/` or `scripts/` updates the site by itself.
+Run [`database/lockdown.sql`](database/lockdown.sql) before the first deploy:
+the publishable key is public, so the database rules are what protect the data.
 
-## First: lock the database down
+## Setup
 
-The publishable key is **public by design**. It's sent to every visitor's
-browser, and anyone can read it from `config.js`. That's fine *only* if
-the database decides what that key may do.
+1. **Settings > Pages > Source:** GitHub Actions.
+2. **Settings > Secrets and variables > Actions**, add:
 
-So **before the first deploy**, do the steps in
-[`database/README.md`](database/README.md#setting-it-up-do-this-once-in-this-order):
-create the owner and board users, turn off sign-ups, run `roles.sql` and
-[`database/lockdown.sql`](database/lockdown.sql), and flash the board with its
-login. Without that, anyone who opens the site could add or edit shots.
+   | Secret                     | Value |
+   |----------------------------|-------|
+   | `SUPABASE_URL`             | `https://<project-ref>.supabase.co` |
+   | `SUPABASE_PUBLISHABLE_KEY` | the `sb_publishable_...` key |
 
-## One-time setup
+   Never an `sb_secret_` or `service_role` key: those bypass every rule.
+   `make-config.js` refuses them. If one is ever pasted, delete the secret
+   and rotate that key in Supabase.
+3. **Actions > Deploy dashboard to GitHub Pages > Run workflow.**
 
-### 1. Tell GitHub to publish with Actions
+## Check
 
-On GitHub, open the repository, then **Settings** > **Pages** (left sidebar).
-Under **Build and deployment** > **Source**, choose **GitHub Actions**.
+`https://alishbahkap.github.io/brewOS/config.js` should hold only the URL and
+an `sb_publishable_` key. If it shows `sb_secret_` or `eyJ...`, unpublish the
+site (**Settings > Pages**) and rotate the key.
 
-### 2. Add the two secrets
+## Troubleshooting
 
-**Settings** > **Secrets and variables** > **Actions** > **New repository
-secret**. Add two secrets:
-
-| Name                       | Value |
-|----------------------------|-------|
-| `SUPABASE_URL`             | `https://<your-project-ref>.supabase.co` (Supabase: **Project Settings** > **Data API**) |
-| `SUPABASE_PUBLISHABLE_KEY` | Your **publishable** key, starting with `sb_publishable_` (Supabase: **Project Settings** > **API Keys**) |
-
-**Only the publishable key.** Never the secret key (`sb_secret_...`) and never
-the old `service_role` key: they bypass every rule in the database. The
-workflow checks this and stops with an error if you paste the wrong one. If
-that ever happens, delete the secret here and also **rotate** that key in
-Supabase (API Keys > the key's menu), because it may have been exposed.
-
-### 3. Run the workflow
-
-Open the **Actions** tab, click **Deploy dashboard to GitHub Pages** in the
-left list, then **Run workflow** > **Run workflow**. Wait for the green tick
-(about a minute). The run's **deploy** box shows the link.
-
-From now on it also runs by itself on every push to `main` that changes
-the site.
-
-### 4. Open the site
-
-**https://alishbahkap.github.io/brewOS/**
-
-You should see your shots and **Live** in the footer. Try **Owner sign in**.
-
-## Check that no secret key was published
-
-Open **https://alishbahkap.github.io/brewOS/config.js** in your browser. It
-should show exactly two values:
-
-- `SUPABASE_URL`: your `https://....supabase.co` address
-- `SUPABASE_KEY`: a key that starts with **`sb_publishable_`**
-
-If you ever see `sb_secret_` (or a long key starting with `eyJ`), take the
-site down at once (**Settings** > **Pages** > **Unpublish site**, or delete
-the secret and re-run the workflow, which will then fail), and rotate that key
-in Supabase.
-
-You can also check from PowerShell:
-
-```powershell
-(Invoke-WebRequest https://alishbahkap.github.io/brewOS/config.js).Content
-```
-
-## If something goes wrong
-
-| What you see | What to do |
-|--------------|------------|
-| The workflow fails at **Write frontend/config.js** | Read its message. Usually a secret is missing, has a typo, or isn't a publishable key. Fix the secret and re-run. |
-| The workflow fails at **Deploy** with a permissions / environment error | Check step 1: Pages source must be **GitHub Actions**. |
-| The site shows "Supabase refused the request" | The lockdown may be missing the read rules: re-run `database/lockdown.sql`. |
-| The site loads but looks old | Pages can take a minute or two; reload with Ctrl+F5. |
-
-## Notes
-
-- The workflow only has the permissions it needs: read the code, write to
-  Pages.
-- `index.html` has a Content Security Policy: the page only loads code and
-  fonts from itself and `cdn.jsdelivr.net`, and only talks to `*.supabase.co`.
-- Everything uses relative links, which is why the site works under `/brewOS/`.
+| Symptom | Fix |
+|---------|-----|
+| Fails at "Write frontend/config.js" | A secret is missing or wrong; the log says which. |
+| Fails at "Deploy" | Pages source must be GitHub Actions. |
+| "Supabase refused the request" | Re-run `database/lockdown.sql`. |
+| Old version shown | Wait a minute, then Ctrl+F5. |
