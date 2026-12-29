@@ -42,6 +42,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .page { max-width: 1160px; margin: 0 auto; padding: 36px 48px 90px; }
 
 .brand { font: 500 14px/1 var(--text); letter-spacing: 0.28em; }
+.brand-row { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 24px; }
+.brand.tagline { text-transform: uppercase; }
 .label {
   font: 500 12px/1.4 var(--text);
   letter-spacing: 0.14em;
@@ -378,6 +380,7 @@ th { position: sticky; top: 0; background: #2b2826; color: var(--card-muted); fo
   .card .card-date { font-size: 28px; }
   .stats.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 16px; }
   .stat .value { font-size: 32px; }
+  .brand.tagline { letter-spacing: 0.14em; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card, .toast { transition: none; }
